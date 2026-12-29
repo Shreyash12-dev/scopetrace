@@ -1,0 +1,55 @@
+{
+  "baseVersion": 0,
+  "findings": [
+    {
+      "id": "d1",
+      "status": "confirmed",
+      "kind": "deliverable",
+      "value": "Build a workshop site with registration",
+      "source": {
+        "messageId": "m1",
+        "quote": "Build a workshop site with registration."
+      }
+    },
+    {
+      "id": "d2",
+      "status": "confirmed",
+      "kind": "exclusion",
+      "value": "Payment collection",
+      "source": {
+        "messageId": "m1",
+        "quote": "No payments."
+      }
+    },
+    {
+      "id": "d3",
+      "status": "unclear",
+      "kind": "date",
+      "value": null,
+      "source": {
+        "messageId": "m1",
+        "quote": "soon"
+      }
+    },
+    {
+      "id": "d4",
+      "status": "missing",
+      "kind": "decision",
+      "value": null,
+      "source": null
+    }
+  ],
+  "checklistIds": [
+    "d1"
+  ],
+  "questions": [
+    {
+      "decisionId": "d4",
+      "text": "Should the site reserve a seat or should staff confirm it?"
+    },
+    {
+      "decisionId": "d3",
+      "text": "What date must the site go live?"
+    }
+  ]
+}

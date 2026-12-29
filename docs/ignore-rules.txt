@@ -1,0 +1,11 @@
+
+# ScopeTrace local files and generated output
+.env*
+!.env.example
+.next/
+node_modules/
+coverage/
+test-results/
+playwright-report/
+.vercel/
+*.tsbuildinfo

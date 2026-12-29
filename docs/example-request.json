@@ -1,0 +1,11 @@
+{
+  "mode": "initial",
+  "baseVersion": 0,
+  "messages": [
+    {
+      "id": "m1",
+      "text": "Build a workshop site with registration. No payments. Launch soon."
+    }
+  ],
+  "priorDecisions": []
+}

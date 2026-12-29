@@ -1,0 +1,216 @@
+[
+  {
+    "id": "1A",
+    "domain": "Workshop registration",
+    "request": "Build a workshop registration form. Staff approve each place. Email the organiser when a request arrives. No online payments.",
+    "reply": "Confirm the place only after staff approve it.",
+    "expected": {
+      "conflict": false,
+      "priorEvidence": "Staff approve each place.",
+      "initialTaskChecks": [
+        "Build the registration form",
+        "Email the organiser when a request arrives"
+      ],
+      "initialExclusion": "No online payments.",
+      "followUpIntent": null,
+      "possibleImpactOnly": null,
+      "approvedVersionUnchangedBeforeReview": true
+    }
+  },
+  {
+    "id": "1B",
+    "domain": "Workshop registration",
+    "request": "Build a workshop registration form. Staff approve each place. Email the organiser when a request arrives. No online payments.",
+    "reply": "Confirm the place immediately when the form is submitted.",
+    "expected": {
+      "conflict": true,
+      "priorEvidence": "Staff approve each place.",
+      "initialTaskChecks": [
+        "Build the registration form",
+        "Email the organiser when a request arrives"
+      ],
+      "initialExclusion": "No online payments.",
+      "followUpIntent": "Should the site reserve a seat immediately or wait for staff approval?",
+      "possibleImpactOnly": "Capacity checks and simultaneous requests",
+      "approvedVersionUnchangedBeforeReview": true
+    }
+  },
+  {
+    "id": "2A",
+    "domain": "Sales dashboard",
+    "request": "Build a weekly sales dashboard. Staff upload a CSV every Friday. Show totals by region.",
+    "reply": "Keep the Friday file upload.",
+    "expected": {
+      "conflict": false,
+      "priorEvidence": "Staff upload a CSV every Friday.",
+      "initialTaskChecks": [
+        "Build a weekly sales dashboard",
+        "Show totals by region"
+      ],
+      "initialExclusion": null,
+      "followUpIntent": null,
+      "possibleImpactOnly": null,
+      "approvedVersionUnchangedBeforeReview": true
+    }
+  },
+  {
+    "id": "2B",
+    "domain": "Sales dashboard",
+    "request": "Build a weekly sales dashboard. Staff upload a CSV every Friday. Show totals by region.",
+    "reply": "Replace the Friday file upload with a live connection to our sales system.",
+    "expected": {
+      "conflict": true,
+      "priorEvidence": "Staff upload a CSV every Friday.",
+      "initialTaskChecks": [
+        "Build a weekly sales dashboard",
+        "Show totals by region"
+      ],
+      "initialExclusion": null,
+      "followUpIntent": "Should a live connection replace the CSV upload, and which system supplies the data?",
+      "possibleImpactOnly": "Data access, synchronisation and error handling",
+      "approvedVersionUnchangedBeforeReview": true
+    }
+  },
+  {
+    "id": "3A",
+    "domain": "Design handover",
+    "request": "Create a poster for the exhibition. Deliver only a print-ready PDF. We will supply the photos.",
+    "reply": "Send only the print-ready PDF.",
+    "expected": {
+      "conflict": false,
+      "priorEvidence": "Deliver only a print-ready PDF.",
+      "initialTaskChecks": [
+        "Create a poster for the exhibition",
+        "Deliver a print-ready PDF"
+      ],
+      "initialExclusion": null,
+      "followUpIntent": null,
+      "possibleImpactOnly": null,
+      "approvedVersionUnchangedBeforeReview": true
+    }
+  },
+  {
+    "id": "3B",
+    "domain": "Design handover",
+    "request": "Create a poster for the exhibition. Deliver only a print-ready PDF. We will supply the photos.",
+    "reply": "Send the editable design file as well as the print-ready PDF.",
+    "expected": {
+      "conflict": true,
+      "priorEvidence": "Deliver only a print-ready PDF.",
+      "initialTaskChecks": [
+        "Create a poster for the exhibition",
+        "Deliver a print-ready PDF"
+      ],
+      "initialExclusion": null,
+      "followUpIntent": "Do you also want the editable source file, and which tool will your team use?",
+      "possibleImpactOnly": "Additional source-file preparation and handover",
+      "approvedVersionUnchangedBeforeReview": true
+    }
+  },
+  {
+    "id": "4A",
+    "domain": "Course enrolment",
+    "request": "Build a course enrolment page. All fees are collected in person. Do not take online payments.",
+    "reply": "Continue collecting fees in person only.",
+    "expected": {
+      "conflict": false,
+      "priorEvidence": "Do not take online payments.",
+      "initialTaskChecks": [
+        "Build a course enrolment page"
+      ],
+      "initialExclusion": "Do not take online payments.",
+      "followUpIntent": null,
+      "possibleImpactOnly": null,
+      "approvedVersionUnchangedBeforeReview": true
+    }
+  },
+  {
+    "id": "4B",
+    "domain": "Course enrolment",
+    "request": "Build a course enrolment page. All fees are collected in person. Do not take online payments.",
+    "reply": "Take the fee online at enrolment instead.",
+    "expected": {
+      "conflict": true,
+      "priorEvidence": "Do not take online payments.",
+      "initialTaskChecks": [
+        "Build a course enrolment page"
+      ],
+      "initialExclusion": "Do not take online payments.",
+      "followUpIntent": "Should online collection replace in-person payment for this release?",
+      "possibleImpactOnly": "Payment provider integration and failed transactions",
+      "approvedVersionUnchangedBeforeReview": true
+    }
+  },
+  {
+    "id": "5A",
+    "domain": "Volunteer portal",
+    "request": "Create a volunteer portal. Include attendance reports. Only coordinators may view these reports.",
+    "reply": "Keep the reports visible only to coordinators.",
+    "expected": {
+      "conflict": false,
+      "priorEvidence": "Only coordinators may view these reports.",
+      "initialTaskChecks": [
+        "Create a volunteer portal",
+        "Include attendance reports"
+      ],
+      "initialExclusion": null,
+      "followUpIntent": null,
+      "possibleImpactOnly": null,
+      "approvedVersionUnchangedBeforeReview": true
+    }
+  },
+  {
+    "id": "5B",
+    "domain": "Volunteer portal",
+    "request": "Create a volunteer portal. Include attendance reports. Only coordinators may view these reports.",
+    "reply": "Let every volunteer view these reports.",
+    "expected": {
+      "conflict": true,
+      "priorEvidence": "Only coordinators may view these reports.",
+      "initialTaskChecks": [
+        "Create a volunteer portal",
+        "Include attendance reports"
+      ],
+      "initialExclusion": null,
+      "followUpIntent": "Which volunteers, if any, should be able to view the attendance reports?",
+      "possibleImpactOnly": "Access control and review of personal data",
+      "approvedVersionUnchangedBeforeReview": true
+    }
+  },
+  {
+    "id": "6A",
+    "domain": "Appointment reminders",
+    "request": "Build appointment reminders. Send one SMS 24 hours before each visit. Do not send email.",
+    "reply": "Keep the single SMS 24 hours before the visit.",
+    "expected": {
+      "conflict": false,
+      "priorEvidence": "Send one SMS 24 hours before each visit.",
+      "initialTaskChecks": [
+        "Build appointment reminders",
+        "Send one SMS 24 hours before each visit"
+      ],
+      "initialExclusion": "Do not send email.",
+      "followUpIntent": null,
+      "possibleImpactOnly": null,
+      "approvedVersionUnchangedBeforeReview": true
+    }
+  },
+  {
+    "id": "6B",
+    "domain": "Appointment reminders",
+    "request": "Build appointment reminders. Send one SMS 24 hours before each visit. Do not send email.",
+    "reply": "Replace the 24-hour reminder with a single SMS one hour before the visit.",
+    "expected": {
+      "conflict": true,
+      "priorEvidence": "Send one SMS 24 hours before each visit.",
+      "initialTaskChecks": [
+        "Build appointment reminders",
+        "Send one SMS 24 hours before each visit"
+      ],
+      "initialExclusion": "Do not send email.",
+      "followUpIntent": "Should the one-hour SMS replace the current 24-hour reminder?",
+      "possibleImpactOnly": "Scheduling logic and rescheduling tests",
+      "approvedVersionUnchangedBeforeReview": true
+    }
+  }
+]
