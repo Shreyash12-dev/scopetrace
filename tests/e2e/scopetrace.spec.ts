@@ -195,3 +195,15 @@ test("handles API 502 error gracefully without losing pasted draft", async ({
     "Build a simple site soon.",
   );
 });
+
+test("the walkthrough remains visible throughout normal scrolling", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  const scene = page.locator("#walkthrough h2");
+  await scene.waitFor();
+  for (const fraction of [0.5, 0.8, 1, 0.5]) {
+    await page.evaluate(f => window.scrollTo(0,
+      (document.documentElement.scrollHeight - window.innerHeight) * f), fraction);
+    await expect(scene).toBeInViewport();
+  }
+});

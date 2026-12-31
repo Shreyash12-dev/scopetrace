@@ -24,6 +24,6 @@ The app numbers the initial draft v1. The pitch starts counting at the first agr
 
 Use Node 26. Run `npm ci` and `npx playwright install chromium firefox webkit`. The Edge profile uses installed Microsoft Edge. Start `npm run dev -- --hostname 127.0.0.1` in a separate terminal. Run `npm run test:unit`, `npm run typecheck`, `npm run lint` and `npm run test:e2e -- --workers=1 --timeout=120000`.
 
-Local-only mode still posts to the app's own review route. Run on localhost to keep that route on the same computer. The mode skips Gemini. Older saved records without a stored preference cannot establish what the user originally chose.
+Keep Local Only processes the request and follow-ups inside the browser without posting to the review API. Older saved records without a stored preference cannot establish what the user originally chose.
 
 The automated checks use fictional inputs. Quote matching checks evidence presence. It does not measure the percentage of all real client tasks correctly understood. The pilot and the 90% task-recall target require independent evaluation.

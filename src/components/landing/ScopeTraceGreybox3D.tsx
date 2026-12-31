@@ -147,8 +147,10 @@ function PaperDeskScene({
     const p = smoothedP.current;
 
     if (rigRef.current) {
-      rigRef.current.rotation.y =
-        -0.36 + p * 0.62 + Math.sin(state.clock.elapsedTime * 0.25) * 0.022;
+      const rotation = rigRef.current.rotation;
+      rotation.y = THREE.MathUtils.damp(rotation.y,
+        -0.36 + p * 0.62 + state.pointer.x * 0.22, 6, dt);
+      rotation.x = THREE.MathUtils.damp(rotation.x, -state.pointer.y * 0.09, 6, dt);
       rigRef.current.position.y = -0.35 + segment(p, 0.34, 0.62) * -0.15;
     }
 
@@ -375,7 +377,7 @@ function PaperDeskScene({
 
         {/* Kraft espresso gable roof */}
         <group ref={roofRef} position={[0, 0.98, 0]}>
-          <mesh rotation={[0, Math.PI / 4, 0]}>
+          <mesh castShadow rotation={[0, Math.PI / 4, 0]}>
             <cylinderGeometry args={[0.0, 2.45, 0.55, 4]} />
             <meshStandardMaterial color="#494035" roughness={0.95} />
           </mesh>
@@ -413,6 +415,7 @@ function PaperDeskScene({
 export default function ScopeTraceGreybox3D(props: SceneProps) {
   return (
     <Canvas
+      shadows="percentage"
       dpr={[1, 1.5]}
       camera={{ position: [0, 3.2, 6.2], fov: 38 }}
       gl={{ antialias: true, powerPreference: "default" }}
@@ -420,7 +423,7 @@ export default function ScopeTraceGreybox3D(props: SceneProps) {
     >
       <color attach="background" args={["#f1ebde"]} />
       <ambientLight intensity={1.0} />
-      <directionalLight position={[5, 8, 5]} intensity={1.15} color="#fff7ea" />
+      <directionalLight castShadow shadow-normalBias={0.018} shadow-mapSize={[1024, 1024]} position={[5, 8, 5]} intensity={1.15} color="#fff7ea" />
       <directionalLight position={[-4, 3, -4]} intensity={0.45} color="#e5efe9" />
       <PaperDeskScene {...props} />
     </Canvas>

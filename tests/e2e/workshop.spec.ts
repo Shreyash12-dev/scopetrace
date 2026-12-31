@@ -49,5 +49,5 @@ test("workshop approval, stale decline and separate quote preserve the launch pl
   await expect(tab.getByText(/Version\s*v3/i)).toBeVisible();
   await expect(tab.locator("input, textarea").filter({visible:true}).evaluateAll(nodes =>
     nodes.map(n => (n as HTMLInputElement).value).join(" "))).resolves.toContain("15 March");
-  expect(modes).toEqual(Array(5).fill("local_only"));
+  expect(modes).toEqual([]);
 });

@@ -195,7 +195,8 @@ export function LandingStory() {
             <p>Turn client messages into a checklist, trace every decision to its source and catch extra work before you quote.</p>
             <div className="trace-actions">
               <Link href="/projects">Start a brief <ArrowRight size={18}/></Link>
-              <a href="#walkthrough">Explore the demo ↓</a>
+              <Link href="/demo">Try the live demo →</Link>
+              <a href="#walkthrough">3D tour ↓</a>
             </div>
           </div>
           <div className="trace-stage" aria-hidden="true" onPointerMove={e=>{

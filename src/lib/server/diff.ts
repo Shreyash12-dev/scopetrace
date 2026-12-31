@@ -38,7 +38,7 @@ const CONFLICT_RULES: ConflictRule[] = [
       /(?:\bimmediately\b|\bon\s+submission\b|\bwhen\s+the\s+form\s+is\s+submitted\b|\bseat\s+confirmed\b|\binstant(?:ly)?\b|\bautomatically\b)/i.test(r) &&
       !/\bonly\s+after\s+staff\s+approv|\bkeep\s+staff\s+approv|\bwait\s+for\s+staff/i.test(r),
     explanation:
-      "Decision owner and timing shifted from staff review to immediate system confirmation on submission.",
+      "Confirming a seat at submission would move the decision from staff to the site. Check when the confirmation should appear.",
     possibleImpacts: [
       "Capacity checks and seat inventory tracking",
       "Handling simultaneous requests for the last place (race conditions)",

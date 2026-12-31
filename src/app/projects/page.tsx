@@ -1,12 +1,14 @@
 "use client";
 
+import { requestReview } from "@/lib/request-review";
+
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
-  FolderOpen,
+  FolderOpen, Search, FilePlus2, Layers,
   Loader2,
   ShieldCheck,
   Sparkles,
@@ -32,6 +34,10 @@ import {
 export default function ProjectsPage() {
   const router = useRouter();
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
+  const [query, setQuery] = useState("");
+  const [order, setOrder] = useState("recent");
+  const visibleProjects = projects.filter(p => p.name.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a,b) => order === "name" ? a.name.localeCompare(b.name) : b.updatedAt.localeCompare(a.updatedAt));
   const [loading, setLoading] = useState(true);
   const [title, setTitle] = useState("");
   const [requestText, setRequestText] = useState("");
@@ -83,7 +89,7 @@ export default function ProjectsPage() {
       : redactPii(trimmed, piiCategories);
 
     try {
-      const res = await fetch("/api/review", {
+      const res = await requestReview({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -146,13 +152,16 @@ export default function ProjectsPage() {
 
   return (
     <AppShell active="projects">
-      <div className="trace-projects space-y-8">
+      <div className="trace-projects">
         <div>
+          <div className="scope-model" aria-hidden="true">
+            <div><i/><i/><i><Layers size={46} strokeWidth={1.4}/></i></div>
+          </div>
           <h1 className="text-3xl font-semibold tracking-tight text-[var(--accent)]">
             Projects
           </h1>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
-            Paste one client request to draft a quote-verified brief. Projects stay saved locally in your browser.
+            Turn a client message into a brief or continue a saved project. <Link href="/demo" className="inline-block underline underline-offset-4">Try the demo →</Link>
           </p>
         </div>
 
@@ -178,10 +187,11 @@ export default function ProjectsPage() {
         {/* New project form */}
         <section className="rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xl font-semibold">Start a new brief</h2>
+            <h2 className="text-xl font-semibold"><FilePlus2 size={19}/> Start a new brief</h2>
             <button
               type="button"
               onClick={() => {
+                if ((title.trim() || requestText.trim()) && !confirm("Replace your draft with the workshop example?")) return;
                 setTitle(ROUND1_EXAMPLE.title);
                 setRequestText(ROUND1_EXAMPLE.initialRequest);
               }}
@@ -191,7 +201,7 @@ export default function ProjectsPage() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-4">
             <div>
               <label
                 htmlFor="proj-title"
@@ -213,14 +223,15 @@ export default function ProjectsPage() {
                 <ShieldCheck className="h-4 w-4 text-[var(--confirmed-fg)] shrink-0" aria-hidden="true" />
                 <span className="truncate">
                   {geminiReady
-                    ? "Preview & mask data before sending to Gemini"
-                    : "Local rule review active (add GEMINI_API_KEY in .env.local for AI)"}
+                    ? "Gemini review available"
+                    : "Local review active"}
                 </span>
               </div>
             </div>
           </div>
 
           <div>
+            <span className="float-right text-xs text-[var(--text-muted)] tabular-nums">{requestText.length} characters</span>
             <label
               htmlFor="proj-request"
               className="block text-xs font-medium text-[var(--text-muted)] mb-1.5"
@@ -229,7 +240,7 @@ export default function ProjectsPage() {
             </label>
             <textarea
               id="proj-request"
-              rows={5}
+              rows={7}
               value={requestText}
               onChange={(e) => setRequestText(e.target.value)}
               placeholder="Paste the client's chat message or email here..."
@@ -245,7 +256,7 @@ export default function ProjectsPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <span className="text-xs text-[var(--text-muted)]">
-              You will preview what leaves this device before anything is sent.
+              Preview before sending · Ctrl / ⌘ + Enter
             </span>
             <button
               type="button"
@@ -264,11 +275,19 @@ export default function ProjectsPage() {
         </section>
 
         {/* Saved projects list */}
-        <section className="space-y-4">
+        <section className="library space-y-4">
           <h2 className="text-xl font-semibold">
-            Saved projects ({projects.length})
+            <Layers size={19}/> Saved projects <span className="count">{projects.length}</span>
           </h2>
 
+          {projects.length > 0 && (
+            <div className="library-tools">
+              <label><Search size={16}/><input type="search" aria-label="Search saved projects" placeholder="Find a project" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+              <select aria-label="Sort projects" value={order} onChange={e=>setOrder(e.target.value)}>
+                <option value="recent">Recent</option><option value="name">A–Z</option>
+              </select>
+            </div>
+          )}
           {loading ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="skeleton h-28" />
@@ -282,12 +301,13 @@ export default function ProjectsPage() {
               />
               <p className="mt-3 text-sm font-medium">No saved projects yet</p>
               <p className="mt-1 text-xs text-[var(--text-muted)]">
-                Paste a client request above (or try the workshop example) to create your first brief.
+                Your first brief will appear here after review.
               </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {projects.map((proj) => {
+              {!visibleProjects.length && <p role="status">No matches. <button className="underline" onClick={()=>setQuery("")}>Clear search</button></p>}
+              {visibleProjects.map((proj) => {
                 const latest = proj.versions[proj.versions.length - 1];
                 const readiness = latest?.review.readiness?.score ?? 0;
                 const blocked =
@@ -316,6 +336,7 @@ export default function ProjectsPage() {
                       </p>
                     </div>
 
+                    <div className="progress-track" aria-hidden="true"><div style={{width: readiness+"%", background: blocked ? "var(--rust)" : "var(--accent)"}}/></div>
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-3">
                       <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
                         <span className="rounded border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-0.5 font-mono">

@@ -1,5 +1,7 @@
 "use client";
 
+import { requestReview } from "@/lib/request-review";
+
 import React, { Suspense, use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -128,7 +130,7 @@ function ProjectQuestionsInner({
       ]);
       const msgCount = latest.messages.length;
 
-      const res = await fetch("/api/review", {
+      const res = await requestReview({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

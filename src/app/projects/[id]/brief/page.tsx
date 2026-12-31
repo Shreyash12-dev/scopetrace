@@ -188,6 +188,15 @@ function ProjectBriefInner({
               <ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />
               Copy brief
             </button>
+            <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1.5 text-xs font-medium"
+              onClick={() => {
+                const file = new Blob([formatBriefAsMarkdown(project, latest)], { type: "text/markdown;charset=utf-8" });
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(file);
+                link.download = (project.name.replace(/[^a-z0-9_-]+/gi, "-").slice(0, 80) || "brief") + "-v" + latest.version + ".md";
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+              }}>Download brief (.md)</button>
             <button
               type="button"
               onClick={() => window.print()}

@@ -1,5 +1,7 @@
 "use client";
 
+import { requestReview } from "@/lib/request-review";
+
 import { computeReadiness } from "@/lib/readiness";
 
 import React, { Suspense, use, useEffect, useRef, useState } from "react";
@@ -200,6 +202,7 @@ function ProjectChangesInner({
     setAnalyzing(true);
     setError(null);
     try {
+<<<<<<< HEAD
       const review = await requestDecisionCheck(
         project,
         selectedDecisionId || null,
@@ -207,6 +210,66 @@ function ProjectChangesInner({
         controller.signal,
       );
       if (controller.signal.aborted) return;
+=======
+      const reply = followUpText.trim();
+      const extracted = extractPriorDecisions(latest);
+      // Put user-selected decision first so single-finding follow-up compares the chosen decision
+      const priorDecs = selectedDecisionId
+        ? [
+            ...extracted.filter((d) => d.id === selectedDecisionId),
+            ...extracted.filter((d) => d.id !== selectedDecisionId),
+          ]
+        : extracted;
+      const batch = redactBatch([
+        ...latest.messages.map((m) => m.text),
+        reply,
+        ...priorDecs.flatMap((d) => [
+          d.quote, d.value, d.triple?.actor ?? "", d.triple?.action ?? "",
+          d.triple?.timing ?? "", d.triple?.condition ?? "",
+        ]),
+      ]);
+      const msgCount = latest.messages.length;
+
+      const res = await requestReview({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "followup",
+          baseVersion: project.currentVersion,
+          messages: [
+            ...latest.messages.map((m, i) => ({ ...m, text: batch.redactedTexts[i] })),
+            { id: `m${msgCount + 1}`, text: batch.redactedTexts[msgCount] },
+          ],
+          priorDecisions: priorDecs.map((d, i) => {
+            const offset = msgCount + 1 + i * 6;
+            const [quote, value, actor, action, timing, condition] = batch.redactedTexts.slice(offset, offset + 6);
+            return {
+              ...d, quote, value,
+              triple: d.triple && { ...d.triple, actor: actor || null, action: action || null,
+                timing: timing || null, condition: condition || null },
+            };
+          }),
+          engineMode: project.localOnly ? "local_only" : "hybrid",
+          modelVariant: "accurate",
+          piiRedactedCount: batch.entries.length,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error ?? "Follow-up check failed.");
+      const review = data as ReviewResponse;
+      if (batch.entries.length > 0) {
+        review.findings = review.findings.map((f) => ({
+          ...f,
+          value: f.value && restorePii(f.value, batch.entries),
+          source: f.source && { ...f.source, quote: restorePii(f.source.quote, batch.entries) },
+        }));
+        review.conflicts = review.conflicts.map((c) => ({
+          ...c,
+          priorEvidence: restorePii(c.priorEvidence, batch.entries),
+          replyEvidence: restorePii(c.replyEvidence, batch.entries),
+        }));
+      }
+>>>>>>> 854caf6 (Save latest ScopeTrace Astra development changes)
       setPendingBaseVersion(project.currentVersion);
       setPendingReview(review);
     } catch (err) {
