@@ -1,8 +1,26 @@
 # AI comparison evaluation
 
-Status: live evaluation **COMPLETED** on `2026-12-31` using **`gemini-3.5-flash-lite`** via the `@google/genai` Interactions API (note: `gemini-3.8-flash` and `gemini-3.6-flash` timed out on the supplied key during probing). Results below record exact observed live outputs.
+Status: live evaluation **COMPLETED** on **both** adapters using **`gemini-3.5-flash-lite`** (note: `gemini-3.8-flash` and `gemini-3.6-flash` timed out on the supplied key during probing). Results below record exact observed live outputs.
 
-## Live Results — 2026-12-31 (`gemini-3.5-flash-lite`, counterbalanced order, neutral IDs)
+## Live Results — `models.generateContent` adapter (`PR #1` + `maxItems` fix, 2026-12-31)
+
+| Metric | Baseline (`gemini_baseline`) | Specialised (`hybrid`) |
+| --- | --- | --- |
+| Conflicts caught (`B` cases) | **5 / 5 completed** (`5B` hit local 429) | **6 / 6** |
+| Missed conflicts (`FN`) | **0** | **0** |
+| False alarms (`A` cases) | **0 / 5 completed** (`3A` hit local 429) | **0 / 6** |
+| `clarify` verdicts | 0 | 0 |
+| Local rate-limit (`429`) hits during benchmark | 2 (`3A`, `5B` — fixed 10s retry was shorter than sliding window) | **0** |
+| Gemini/schema API errors (`500`/`502`/`504`) | **0** | **0** |
+| Non-verbatim / bad quotes | **0** | **0** |
+| Average latency | `2,573 ms` | `2,574 ms` |
+
+- **Initial strict C1 request (`workshop`):** `HTTP 200` · `5,319 ms` · `3` findings (`deliverable`, `exclusion`, `unclear` date) · `1` question · `checklistIds: ["F1"]` · `0` bad quotes.
+- **Unseen initial strict C1 request (`college poster`):** `HTTP 200` · `4,070 ms` · `4` findings (`deliverable`, `responsibility`, `exclusion`, `unclear` date) · `1` deadline question · `checklistIds: ["F1"]` · `0` bad quotes · `0` invented tasks.
+- **Live 12-request concurrent Gemini burst (`next start`, initial review):** `10 × HTTP 200` (`min=1,263 ms`, `p50=1,487 ms`, `p95=2,585 ms`, `max=2,585 ms`), `2 × HTTP 429` (`Retry-After: 60`, `~140 ms`), `0` `5xx` errors, all responses carried `Cache-Control: no-store`.
+- **Qualitative difference:** On every conflict case (`1B`–`6B`), the **specialised** prompt combined conditional impact phrasing (*"If we change..."*, *"may require"*, *"might require"*) with domain-specific risk dimensions (e.g., capacity checks/race conditions, RBAC/PII, webhook/refund handling), whereas the **baseline** stated impacts as certainties (*"Directly contradicts..."*, *"is removed"*).
+
+## Historical Live Results — 2026-12-31 (earlier `@google/genai` Interactions API adapter, counterbalanced order, neutral IDs)
 
 | Metric | Baseline Prompt | Specialised Prompt (`src/lib/ai/followup.ts`) |
 | --- | --- | --- |

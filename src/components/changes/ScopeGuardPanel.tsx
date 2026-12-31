@@ -36,8 +36,11 @@ interface ScopeGuardPanelProps {
   selectedDecisionId: string;
   onSelectDecisionId: (id: string) => void;
   analyzing: boolean;
+  scanProgress?: { done: number; total: number } | null;
+  scanSummary?: { checked: number; total: number } | null;
   pendingReview: ReviewResponse | null;
   onRunFollowUp: () => void;
+  onRunAllDecisions?: () => void;
   onAcceptChange: (conflict: ConflictFinding | null) => void;
   onDeclineChange: () => void;
   onQuoteSeparately: (conflict: ConflictFinding, draftReply: string) => void;
@@ -52,8 +55,11 @@ export function ScopeGuardPanel({
   selectedDecisionId,
   onSelectDecisionId,
   analyzing,
+  scanProgress,
+  scanSummary,
   pendingReview,
   onRunFollowUp,
+  onRunAllDecisions,
   onAcceptChange,
   onDeclineChange,
   onQuoteSeparately,
@@ -143,24 +149,64 @@ export function ScopeGuardPanel({
         />
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs text-[var(--text-muted)]">
-            Base version lock: <code className="font-mono">v{activeVersion.version}</code>
+          <span className="text-xs text-[var(--text-muted)]" aria-live="polite">
+            {scanProgress
+              ? `Checking decision ${Math.min(scanProgress.done + 1, scanProgress.total)} of ${scanProgress.total}…`
+              : (
+                <>
+                  Base version lock: <code className="font-mono">v{activeVersion.version}</code>
+                </>
+              )}
           </span>
-          <button
-            type="button"
-            disabled={!followUpText.trim() || analyzing}
-            onClick={onRunFollowUp}
-            className="inline-flex items-center gap-2 rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[#f7f2e8] hover:bg-[var(--accent-hover)] disabled:opacity-50"
-          >
-            {analyzing ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+          <div className="flex flex-wrap items-center gap-2">
+            {onRunAllDecisions && confirmedDecisions.length > 1 && (
+              <button
+                type="button"
+                disabled={!followUpText.trim() || analyzing}
+                onClick={onRunAllDecisions}
+                className="inline-flex items-center gap-2 rounded-md border border-[var(--accent)] bg-[var(--surface)] px-3 py-2 text-sm font-medium text-[var(--accent)] hover:bg-[var(--surface-subtle)] disabled:opacity-50"
+              >
+                {scanProgress ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+                )}
+                Check all ({confirmedDecisions.length})
+              </button>
             )}
-            Check change
-          </button>
+            <button
+              type="button"
+              disabled={!followUpText.trim() || analyzing}
+              onClick={onRunFollowUp}
+              className="inline-flex items-center gap-2 rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[#f7f2e8] hover:bg-[var(--accent-hover)] disabled:opacity-50"
+            >
+              {analyzing && !scanProgress ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+              )}
+              Check change
+            </button>
+          </div>
         </div>
       </section>
+
+      {scanSummary && pendingReview && (
+        <div
+          role="status"
+          className="rounded-md border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-4 py-2 text-xs text-[var(--text-primary)]"
+        >
+          Scanned <strong>{scanSummary.checked} of {scanSummary.total}</strong> confirmed decisions —{" "}
+          <strong>{conflicts.filter((c) => c.conflict).length}</strong> conflict(s),{" "}
+          <strong>{clarifyItems.length}</strong> clarify,{" "}
+          <strong>{conflicts.filter((c) => !c.conflict && c.verdict !== "clarify").length}</strong> compatible.
+          {conflicts.filter((c) => c.conflict).length > 1 && (
+            <span className="ml-1 text-[var(--text-muted)]">
+              Decline or quote separately per card, or re-check one decision at a time to accept into v{activeVersion.version + 1}.
+            </span>
+          )}
+        </div>
+      )}
 
       {pendingReview && !hasConflict && !hasClarify && (
         <div className="rounded-lg border border-[var(--confirmed-bd)] bg-[var(--confirmed-bg)] p-5">

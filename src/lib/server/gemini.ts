@@ -14,13 +14,15 @@ const kind = { type: "string", enum: findingKindSchema.options };
 const schemas = {
   initial: object({
     findings: {
-      type: "array", maxItems: 30,
+      // Omit maxItems from the provider grammar to avoid Gemini's 400 state-limit error.
+      // Server-side initialCandidateSchema strictly enforces max(30) and max(3).
+      type: "array",
       items: object({
         id: string, kind, status: { type: "string", enum: findingStatusSchema.options },
         value: nullableText, source: { ...source, type: ["object", "null"] },
       }),
     },
-    questions: { type: "array", maxItems: 3, items: object({ decisionId: string, text: string }) },
+    questions: { type: "array", items: object({ decisionId: string, text: string }) },
   }),
   followup: object({
     decisionId: string,

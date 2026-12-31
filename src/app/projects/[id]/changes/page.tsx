@@ -2,7 +2,7 @@
 
 import { computeReadiness } from "@/lib/readiness";
 
-import React, { Suspense, use, useEffect, useState } from "react";
+import React, { Suspense, use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -60,8 +60,13 @@ function ProjectChangesInner({
   const [pendingBaseVersion, setPendingBaseVersion] = useState<number | null>(null);
   const [pendingReview, setPendingReview] = useState<ReviewResponse | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
+  const [scanProgress, setScanProgress] = useState<{ done: number; total: number } | null>(null);
+  const [scanSummary, setScanSummary] = useState<{ checked: number; total: number } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const scanAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => { scanAbortRef.current?.abort(); }, []);
 
   useEffect(() => {
     getProject(id)
@@ -105,8 +110,12 @@ function ProjectChangesInner({
   }
 
   function clearPending() {
+    scanAbortRef.current?.abort();
+    scanAbortRef.current = null;
     setPendingReview(null);
     setPendingBaseVersion(null);
+    setScanProgress(null);
+    setScanSummary(null);
     if (project) {
       try {
         sessionStorage.removeItem(`${PENDING_REPLY_PREFIX}${project.id}`);
@@ -116,76 +125,155 @@ function ProjectChangesInner({
     }
   }
 
+  async function requestDecisionCheck(
+    current: ProjectRecord,
+    targetDecisionId: string | null,
+    reply: string,
+    signal: AbortSignal,
+  ): Promise<ReviewResponse> {
+    const latest = current.versions[current.versions.length - 1];
+    const extracted = extractPriorDecisions(latest);
+    const priorDecs = targetDecisionId
+      ? [
+          ...extracted.filter((d) => d.id === targetDecisionId),
+          ...extracted.filter((d) => d.id !== targetDecisionId),
+        ]
+      : extracted;
+    const batch = redactBatch([
+      ...latest.messages.map((m) => m.text),
+      reply,
+      ...priorDecs.flatMap((d) => [
+        d.quote, d.value, d.triple?.actor ?? "", d.triple?.action ?? "",
+        d.triple?.timing ?? "", d.triple?.condition ?? "",
+      ]),
+    ]);
+    const msgCount = latest.messages.length;
+
+    const res = await fetch("/api/review", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal,
+      body: JSON.stringify({
+        mode: "followup",
+        baseVersion: current.currentVersion,
+        messages: [
+          ...latest.messages.map((m, i) => ({ ...m, text: batch.redactedTexts[i] })),
+          { id: `m${msgCount + 1}`, text: batch.redactedTexts[msgCount] },
+        ],
+        priorDecisions: priorDecs.map((d, i) => {
+          const offset = msgCount + 1 + i * 6;
+          const [quote, value, actor, action, timing, condition] = batch.redactedTexts.slice(offset, offset + 6);
+          return {
+            ...d, quote, value,
+            triple: d.triple && { ...d.triple, actor: actor || null, action: action || null,
+              timing: timing || null, condition: condition || null },
+          };
+        }),
+        engineMode: current.localOnly ? "local_only" : "hybrid",
+        modelVariant: "accurate",
+        piiRedactedCount: batch.entries.length,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error ?? "Follow-up check failed.");
+    const review = data as ReviewResponse;
+    if (batch.entries.length > 0) {
+      review.findings = review.findings.map((f) => ({
+        ...f,
+        value: f.value && restorePii(f.value, batch.entries),
+        source: f.source && { ...f.source, quote: restorePii(f.source.quote, batch.entries) },
+      }));
+      review.conflicts = review.conflicts.map((c) => ({
+        ...c,
+        priorEvidence: restorePii(c.priorEvidence, batch.entries),
+        replyEvidence: restorePii(c.replyEvidence, batch.entries),
+      }));
+    }
+    return review;
+  }
+
   async function runFollowUpCheck() {
     if (!project || !followUpText.trim()) return;
     clearPending();
+    const controller = new AbortController();
+    scanAbortRef.current = controller;
     setAnalyzing(true);
     setError(null);
-    const latest = project.versions[project.versions.length - 1];
     try {
-      const reply = followUpText.trim();
-      const extracted = extractPriorDecisions(latest);
-      // Put user-selected decision first so single-finding follow-up compares the chosen decision
-      const priorDecs = selectedDecisionId
-        ? [
-            ...extracted.filter((d) => d.id === selectedDecisionId),
-            ...extracted.filter((d) => d.id !== selectedDecisionId),
-          ]
-        : extracted;
-      const batch = redactBatch([
-        ...latest.messages.map((m) => m.text),
-        reply,
-        ...priorDecs.flatMap((d) => [
-          d.quote, d.value, d.triple?.actor ?? "", d.triple?.action ?? "",
-          d.triple?.timing ?? "", d.triple?.condition ?? "",
-        ]),
-      ]);
-      const msgCount = latest.messages.length;
-
-      const res = await fetch("/api/review", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "followup",
-          baseVersion: project.currentVersion,
-          messages: [
-            ...latest.messages.map((m, i) => ({ ...m, text: batch.redactedTexts[i] })),
-            { id: `m${msgCount + 1}`, text: batch.redactedTexts[msgCount] },
-          ],
-          priorDecisions: priorDecs.map((d, i) => {
-            const offset = msgCount + 1 + i * 6;
-            const [quote, value, actor, action, timing, condition] = batch.redactedTexts.slice(offset, offset + 6);
-            return {
-              ...d, quote, value,
-              triple: d.triple && { ...d.triple, actor: actor || null, action: action || null,
-                timing: timing || null, condition: condition || null },
-            };
-          }),
-          engineMode: project.localOnly ? "local_only" : "hybrid",
-          modelVariant: "accurate",
-          piiRedactedCount: batch.entries.length,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error ?? "Follow-up check failed.");
-      const review = data as ReviewResponse;
-      if (batch.entries.length > 0) {
-        review.findings = review.findings.map((f) => ({
-          ...f,
-          value: f.value && restorePii(f.value, batch.entries),
-          source: f.source && { ...f.source, quote: restorePii(f.source.quote, batch.entries) },
-        }));
-        review.conflicts = review.conflicts.map((c) => ({
-          ...c,
-          priorEvidence: restorePii(c.priorEvidence, batch.entries),
-          replyEvidence: restorePii(c.replyEvidence, batch.entries),
-        }));
-      }
+      const review = await requestDecisionCheck(
+        project,
+        selectedDecisionId || null,
+        followUpText.trim(),
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
       setPendingBaseVersion(project.currentVersion);
       setPendingReview(review);
     } catch (err) {
+      if (controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : "Could not check change.");
     } finally {
+      if (scanAbortRef.current === controller) scanAbortRef.current = null;
+      setAnalyzing(false);
+    }
+  }
+
+  async function runAllDecisionsCheck() {
+    if (!project || !followUpText.trim()) return;
+    const latest = project.versions[project.versions.length - 1];
+    const decisions = extractPriorDecisions(latest);
+    if (decisions.length <= 1) {
+      await runFollowUpCheck();
+      return;
+    }
+    clearPending();
+    const controller = new AbortController();
+    scanAbortRef.current = controller;
+    setAnalyzing(true);
+    setError(null);
+    setScanProgress({ done: 0, total: decisions.length });
+
+    const reply = followUpText.trim();
+    const mergedByDecision = new Map<string, ConflictFinding>();
+    let baseReview: ReviewResponse | null = null;
+    let checked = 0;
+
+    try {
+      for (const decision of decisions) {
+        if (controller.signal.aborted) return;
+        const review = await requestDecisionCheck(project, decision.id, reply, controller.signal);
+        if (controller.signal.aborted) return;
+        if (!baseReview) baseReview = review;
+        for (const c of review.conflicts) {
+          const existing = mergedByDecision.get(c.decisionId);
+          // Prefer conflict > clarify > compatible when merging rule + AI entries.
+          if (!existing || (c.conflict && !existing.conflict) || (c.verdict === "clarify" && existing.verdict === "compatible")) {
+            mergedByDecision.set(c.decisionId, c);
+          }
+        }
+        checked += 1;
+        setScanProgress({ done: checked, total: decisions.length });
+        const conflicts = Array.from(mergedByDecision.values());
+        const combined: ReviewResponse = {
+          ...baseReview,
+          conflicts,
+          ...computeReadiness(baseReview.findings, conflicts),
+        };
+        setPendingBaseVersion(project.currentVersion);
+        setPendingReview(combined);
+        setScanSummary({ checked, total: decisions.length });
+      }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      const reason = err instanceof Error ? err.message : "Could not finish scanning all decisions.";
+      setError(
+        checked > 0
+          ? `Stopped after checking ${checked} of ${decisions.length} decisions: ${reason}`
+          : reason,
+      );
+    } finally {
+      if (scanAbortRef.current === controller) scanAbortRef.current = null;
+      setScanProgress(null);
       setAnalyzing(false);
     }
   }
@@ -454,8 +542,11 @@ function ProjectChangesInner({
             setSelectedDecisionId(decision);
           }}
           analyzing={analyzing}
+          scanProgress={scanProgress}
+          scanSummary={scanSummary}
           pendingReview={pendingReview}
           onRunFollowUp={() => void runFollowUpCheck()}
+          onRunAllDecisions={() => void runAllDecisionsCheck()}
           onAcceptChange={(c) => void handleAccept(c)}
           onDeclineChange={() => void handleDecline()}
           onQuoteSeparately={(c, reply) => void handleQuoteSeparately(c, reply)}
