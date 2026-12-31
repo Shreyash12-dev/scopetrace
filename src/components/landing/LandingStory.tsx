@@ -39,30 +39,30 @@ class WebGLErrorBoundary extends React.Component<
 
 function GreyboxStillFallback({ label }: { label: string }) {
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center bg-[#ecebe7] p-6 text-center">
+    <div className="flex h-full w-full flex-col items-center justify-center bg-[#f1ebde] p-6 text-center">
       <svg
         viewBox="0 0 360 190"
         className="w-full max-w-sm"
         role="img"
-        aria-label="Static greybox paper house showing Confirmed, Unclear, and Missing rooms"
+        aria-label="Paper-craft house illustration showing Confirmed, Unclear, and Missing rooms"
       >
-        <ellipse cx="180" cy="158" rx="155" ry="22" fill="#d9d9d9" />
-        {/* Solid Confirmed room */}
-        <rect x="65" y="88" width="70" height="62" fill="#9e9e9e" stroke="#666" />
-        <text x="100" y="122" textAnchor="middle" fontSize="9" fill="#fff">
+        <ellipse cx="180" cy="158" rx="155" ry="22" fill="#d8c9ae" />
+        {/* Solid deep-green Confirmed room */}
+        <rect x="65" y="88" width="70" height="62" fill="#1d4737" stroke="#143327" />
+        <text x="100" y="122" textAnchor="middle" fontSize="9" fill="#f7f2e8">
           Confirmed
         </text>
-        {/* Foggy Unclear room */}
+        {/* Foggy rust-vellum Unclear room */}
         <rect
           x="145"
           y="88"
           width="70"
           height="62"
-          fill="#cfcfcf"
-          fillOpacity="0.55"
-          stroke="#7a7a7a"
+          fill="#df9a76"
+          fillOpacity="0.48"
+          stroke="#b44d2a"
         />
-        <text x="180" y="122" textAnchor="middle" fontSize="9" fill="#333">
+        <text x="180" y="122" textAnchor="middle" fontSize="9" fill="#231f1b">
           Unclear
         </text>
         {/* Empty wireframe Missing room */}
@@ -72,28 +72,28 @@ function GreyboxStillFallback({ label }: { label: string }) {
           width="70"
           height="62"
           fill="none"
-          stroke="#555"
+          stroke="#5d554a"
           strokeDasharray="4 3"
         />
-        <text x="260" y="122" textAnchor="middle" fontSize="9" fill="#333">
+        <text x="260" y="122" textAnchor="middle" fontSize="9" fill="#231f1b">
           Missing
         </text>
-        {/* Added floor */}
+        {/* Added rust floor */}
         <rect
           x="65"
           y="48"
           width="230"
           height="32"
-          fill="#7e7e7e"
-          stroke="#555"
+          fill="#b44d2a"
+          stroke="#933a1d"
         />
-        <text x="180" y="68" textAnchor="middle" fontSize="9" fill="#fff">
+        <text x="180" y="68" textAnchor="middle" fontSize="9" fill="#f7f2e8">
           New request adds a floor (example)
         </text>
         {/* Roof */}
-        <polygon points="55,48 180,14 305,48" fill="#b4b4b4" stroke="#666" />
+        <polygon points="55,48 180,14 305,48" fill="#494035" stroke="#231f1b" />
       </svg>
-      <p className="mt-3 text-xs text-[#4a4a4a]">{label}</p>
+      <p className="mt-3 text-xs text-[#5d554a]">{label}</p>
     </div>
   );
 }
@@ -166,7 +166,7 @@ export function LandingStory() {
               ScopeTrace
             </span>
             <span className="hidden sm:inline rounded border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
-              Greybox preview
+              Paper-craft preview
             </span>
           </div>
 
@@ -203,9 +203,9 @@ export function LandingStory() {
           <div className="grid w-full grid-cols-1 lg:grid-cols-[1.2fr_0.8fr] gap-6 items-center">
             {/* Left: Greybox 3D Canvas (or still fallback if reduced motion / no WebGL) */}
             <div className="space-y-3 min-w-0">
-              <div className="aspect-[16/10] w-full overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[#ecebe7]">
+              <div className="aspect-[16/10] w-full overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[#f1ebde]">
                 {reducedMotion ? (
-                  <GreyboxStillFallback label="Reduced motion enabled — static greybox storyboard shown." />
+                  <GreyboxStillFallback label="Reduced motion enabled — static paper-craft illustration shown." />
                 ) : (
                   <WebGLErrorBoundary>
                     <ScopeTraceGreybox3D

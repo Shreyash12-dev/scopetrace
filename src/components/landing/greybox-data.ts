@@ -53,7 +53,7 @@ export const STORY_SCENES: StoryScene[] = [
     kicker: "Scene 1 · Folded note",
     title: "Every project starts as a short chat or email.",
     body: "Freelancers and small teams often receive requests where pages, dates, or decisions are left out. ScopeTrace starts with that single pasted message.",
-    exampleNote: "Example desk: round desk with folded note and paper tools (greybox).",
+    exampleNote: "Example desk: folded cream note with deep-green and rust paper tools.",
   },
   {
     index: 1,
@@ -69,7 +69,7 @@ export const STORY_SCENES: StoryScene[] = [
     range: [0.34, 0.58],
     kicker: "Scene 3 · Paper house pops up",
     title: "Confirmed, Unclear, and Missing rooms.",
-    body: "Click any room on the greybox house to inspect its label. Confirmed and Unclear rooms cite the exact source quote. A Missing room shows its question with no quote.",
+    body: "Click any room on the paper house to inspect its label. Confirmed and Unclear rooms cite the exact source quote. A Missing room shows its question with no quote.",
     exampleNote: "Try clicking the solid, foggy, or empty room.",
   },
   {
