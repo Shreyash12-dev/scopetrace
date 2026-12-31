@@ -122,6 +122,7 @@ export default function ProjectsPage() {
         [{ id: "m1", text: trimmed }],
         restored,
       );
+      project.localOnly = forceLocalOnly;
       await saveProject(project);
       setProjects((prev) => [project, ...prev]);
       router.push(`/projects/${project.id}/brief`);
@@ -145,7 +146,7 @@ export default function ProjectsPage() {
 
   return (
     <AppShell active="projects">
-      <div className="space-y-8">
+      <div className="trace-projects space-y-8">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight text-[var(--accent)]">
             Projects

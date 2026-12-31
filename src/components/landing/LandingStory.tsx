@@ -154,7 +154,7 @@ export function LandingStory() {
     GREYBOX_ROOMS.find((r) => r.id === selectedRoom) ?? GREYBOX_ROOMS[0];
 
   return (
-    <div className="min-h-screen bg-[var(--surface)] text-[var(--text-primary)]">
+    <div className="trace-home min-h-screen bg-[var(--surface)] text-[var(--text-primary)]">
       {/* Skip-to-app link + minimal landing header */}
       <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface-elevated)]/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 py-3">
@@ -166,7 +166,7 @@ export function LandingStory() {
               ScopeTrace
             </span>
             <span className="hidden sm:inline rounded border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
-              Paper-craft preview
+              Scope review
             </span>
           </div>
 
@@ -187,10 +187,41 @@ export function LandingStory() {
           </div>
         </div>
       </header>
+      <section className="trace-intro">
+        <div className="trace-wrap">
+          <div>
+            <span className="trace-kicker">01 &nbsp; / &nbsp; PROJECT SCOPING</span>
+            <h1>Clear briefs.<br/><em>Fewer surprises.</em></h1>
+            <p>Turn client messages into a checklist, trace every decision to its source and catch extra work before you quote.</p>
+            <div className="trace-actions">
+              <Link href="/projects">Start a brief <ArrowRight size={18}/></Link>
+              <a href="#walkthrough">Explore the demo ↓</a>
+            </div>
+          </div>
+          <div className="trace-stage" aria-hidden="true" onPointerMove={e=>{
+            const el=e.currentTarget, rect=el.getBoundingClientRect();
+            el.style.setProperty("--ry", ((e.clientX-rect.left)/rect.width*26-13)+"deg");
+            el.style.setProperty("--rx", (13-(e.clientY-rect.top)/rect.height*20)+"deg");
+          }} onPointerLeave={e=>{e.currentTarget.style.removeProperty("--rx");e.currentTarget.style.removeProperty("--ry")}}>
+            <div className="trace-stack">
+              <div className="trace-paper">
+                <small>S / T &nbsp; &nbsp; PROJECT BRIEF &nbsp; &nbsp; &nbsp; V.02</small>
+                <strong>Workshop site</strong>
+                <div>✓ &nbsp; Online registration</div>
+                <div>✓ &nbsp; Staff approval</div>
+                <div>✓ &nbsp; Launch on 15 March</div>
+                <div>− &nbsp; Payments excluded</div>
+              </div>
+              <div className="trace-note"><small>↗ &nbsp; CLIENT REPLY</small>“Can we confirm seats instantly?”</div>
+              <div className="trace-flag">↳ &nbsp; Quote separately</div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* Scroll-driven story container (reversible on scroll up/down) */}
       <div
-        ref={scrollContainerRef}
+        id="walkthrough" ref={scrollContainerRef}
         className={reducedMotion ? "py-8" : "relative h-[460vh]"}
       >
         <div
@@ -242,9 +273,9 @@ export function LandingStory() {
                 <p className="text-xs font-semibold uppercase tracking-wider text-[var(--rust)]">
                   {activeScene.kicker}
                 </p>
-                <h1 className="text-3xl sm:text-4xl font-semibold leading-tight text-[var(--accent)]">
+                <h2 className="text-3xl sm:text-4xl font-semibold leading-tight text-[var(--accent)]">
                   {activeScene.title}
-                </h1>
+                </h2>
                 <p className="text-sm leading-relaxed text-[var(--text-muted)]">
                   {activeScene.body}
                 </p>

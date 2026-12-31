@@ -14,6 +14,11 @@ export interface RedactionResult {
 
 const PII_PATTERNS: Array<{ category: PiiCategory; regex: RegExp; prefix: string }> = [
   {
+    category: "url",
+    regex: /\bhttps?:\/\/[^\s<>"{}|\\^`[\]]+/g,
+    prefix: "URL",
+  },
+  {
     category: "secret",
     regex: /\b(?:sk-[a-zA-Z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b/g,
     prefix: "SECRET",
@@ -24,13 +29,8 @@ const PII_PATTERNS: Array<{ category: PiiCategory; regex: RegExp; prefix: string
     prefix: "EMAIL",
   },
   {
-    category: "url",
-    regex: /\bhttps?:\/\/[^\s<>"{}|\\^`[\]]+/g,
-    prefix: "URL",
-  },
-  {
     category: "phone",
-    regex: /(?<!\w)(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3,4}\)?[\s.-]?)\d{3,4}[\s.-]?\d{3,4}(?!\w)/g,
+    regex: /(?<!\w)(?:(?:\+?91[ .-]?)?\d{5}[ .-]\d{5}|(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3,4}\)?[\s.-]?)\d{3,4}[\s.-]?\d{3,4})(?!\w)/g,
     prefix: "PHONE",
   },
   {
@@ -57,32 +57,8 @@ export function redactPii(
   text: string,
   enabled: Partial<Record<PiiCategory, boolean>> = DEFAULT_PII_CATEGORIES,
 ): RedactionResult {
-  const counts: Record<PiiCategory, number> = {
-    email: 0,
-    phone: 0,
-    secret: 0,
-    url: 0,
-    currency: 0,
-  };
-  const entries: RedactionEntry[] = [];
-  const seenMap = new Map<string, string>();
-  let redactedText = text;
-
-  for (const { category, regex, prefix } of PII_PATTERNS) {
-    if (!enabled[category]) continue;
-    const re = new RegExp(regex.source, regex.flags);
-    redactedText = redactedText.replace(re, (match) => {
-      const existing = seenMap.get(match);
-      if (existing) return existing;
-      counts[category] += 1;
-      const token = `[${prefix}_${counts[category]}]`;
-      seenMap.set(match, token);
-      entries.push({ token, category, original: match });
-      return token;
-    });
-  }
-
-  return { redactedText, entries, countsByCategory: counts };
+  const { redactedTexts, entries, countsByCategory } = maskTexts([text], enabled);
+  return { redactedText: redactedTexts[0], entries, countsByCategory };
 }
 
 /**
@@ -104,6 +80,12 @@ export function redactBatch(
   texts: string[],
   enabled: Partial<Record<PiiCategory, boolean>> = DEFAULT_PII_CATEGORIES,
 ): { redactedTexts: string[]; entries: RedactionEntry[] } {
+  const { redactedTexts, entries } = maskTexts(texts, enabled);
+  return { redactedTexts, entries };
+}
+
+function maskTexts(texts: string[], enabled: Partial<Record<PiiCategory, boolean>>) {
+  const reserved = new Set(texts.flatMap(text => text.match(/\[[A-Z]+_\d+\]/g) ?? []));
   const counts: Record<PiiCategory, number> = {
     email: 0,
     phone: 0,
@@ -114,6 +96,7 @@ export function redactBatch(
   const entries: RedactionEntry[] = [];
   const seenMap = new Map<string, string>();
 
+  const nextId = { ...counts };
   const redactedTexts = texts.map((text) => {
     let out = text;
     for (const { category, regex, prefix } of PII_PATTERNS) {
@@ -123,7 +106,10 @@ export function redactBatch(
         const existing = seenMap.get(match);
         if (existing) return existing;
         counts[category] += 1;
-        const token = `[${prefix}_${counts[category]}]`;
+        let token: string;
+        do {
+          token = `[${prefix}_${++nextId[category]}]`;
+        } while (reserved.has(token));
         seenMap.set(match, token);
         entries.push({ token, category, original: match });
         return token;
@@ -132,5 +118,5 @@ export function redactBatch(
     return out;
   });
 
-  return { redactedTexts, entries };
+  return { redactedTexts, entries, countsByCategory: counts };
 }

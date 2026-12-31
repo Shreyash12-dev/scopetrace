@@ -110,7 +110,7 @@ export function ScopeGuardPanel({
               Compare against approved decision
             </label>
             <select
-              id="target-decision"
+              id="target-decision" disabled={analyzing}
               value={selectedDecisionId}
               onChange={(e) => onSelectDecisionId(e.target.value)}
               className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-sm"
@@ -128,7 +128,7 @@ export function ScopeGuardPanel({
           New client message
         </label>
         <textarea
-          id="followup-input"
+          id="followup-input" disabled={analyzing}
           value={followUpText}
           onChange={(e) => onChangeFollowUpText(e.target.value)}
           rows={3}
@@ -255,7 +255,8 @@ export function ScopeGuardPanel({
         .filter((c) => c.conflict)
         .map((conflict, idx) => {
           const key = `${conflict.decisionId}-${idx}`;
-          const draftReply = replyEdits[key] ?? conflict.draftClientReply ?? "";
+          const editId = JSON.stringify([activeVersion.version, key, followUpText]);
+          const draftReply = replyEdits[editId] ?? conflict.draftClientReply ?? "";
           return (
             <div
               key={key}
@@ -341,7 +342,7 @@ export function ScopeGuardPanel({
                     onChange={(e) =>
                       setReplyEdits((prev) => ({
                         ...prev,
-                        [key]: e.target.value,
+                        [editId]: e.target.value,
                       }))
                     }
                     className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-sm"
@@ -401,6 +402,15 @@ export function ScopeGuardPanel({
                 <p className="mt-1 text-[var(--text-muted)]">
                   New quote: &ldquo;{co.replyQuote}&rdquo;
                 </p>
+                <p className="mt-1">Original agreement: {co.priorQuote}</p>
+                {co.draftReply && (
+                  <div className="mt-2 whitespace-pre-wrap break-words">
+                    <p>{co.draftReply}</p>
+                    <button className="mt-2 underline" onClick={() => onCopyText(co.draftReply, "Saved reply")}>
+                      Copy saved reply
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>

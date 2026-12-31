@@ -1,5 +1,7 @@
 "use client";
 
+import { computeReadiness } from "@/lib/readiness";
+
 import React, { Suspense, use, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
@@ -19,6 +21,8 @@ import {
   getProject,
   recordChangeOrderPure,
   updateProjectAtVersion,
+  appendProjectEvent,
+  buildEditableBriefFromReview,
   StaleVersionError,
 } from "@/lib/storage/db";
 import { redactBatch, restorePii } from "@/lib/nlp/privacy";
@@ -114,6 +118,7 @@ function ProjectChangesInner({
 
   async function runFollowUpCheck() {
     if (!project || !followUpText.trim()) return;
+    clearPending();
     setAnalyzing(true);
     setError(null);
     const latest = project.versions[project.versions.length - 1];
@@ -130,7 +135,10 @@ function ProjectChangesInner({
       const batch = redactBatch([
         ...latest.messages.map((m) => m.text),
         reply,
-        ...priorDecs.map((d) => d.quote),
+        ...priorDecs.flatMap((d) => [
+          d.quote, d.value, d.triple?.actor ?? "", d.triple?.action ?? "",
+          d.triple?.timing ?? "", d.triple?.condition ?? "",
+        ]),
       ]);
       const msgCount = latest.messages.length;
 
@@ -144,11 +152,16 @@ function ProjectChangesInner({
             ...latest.messages.map((m, i) => ({ ...m, text: batch.redactedTexts[i] })),
             { id: `m${msgCount + 1}`, text: batch.redactedTexts[msgCount] },
           ],
-          priorDecisions: priorDecs.map((d, i) => ({
-            ...d,
-            quote: batch.redactedTexts[msgCount + 1 + i],
-          })),
-          engineMode: "hybrid",
+          priorDecisions: priorDecs.map((d, i) => {
+            const offset = msgCount + 1 + i * 6;
+            const [quote, value, actor, action, timing, condition] = batch.redactedTexts.slice(offset, offset + 6);
+            return {
+              ...d, quote, value,
+              triple: d.triple && { ...d.triple, actor: actor || null, action: action || null,
+                timing: timing || null, condition: condition || null },
+            };
+          }),
+          engineMode: project.localOnly ? "local_only" : "hybrid",
           modelVariant: "accurate",
           piiRedactedCount: batch.entries.length,
         }),
@@ -157,6 +170,11 @@ function ProjectChangesInner({
       if (!res.ok) throw new Error(data?.error ?? "Follow-up check failed.");
       const review = data as ReviewResponse;
       if (batch.entries.length > 0) {
+        review.findings = review.findings.map((f) => ({
+          ...f,
+          value: f.value && restorePii(f.value, batch.entries),
+          source: f.source && { ...f.source, quote: restorePii(f.source.quote, batch.entries) },
+        }));
         review.conflicts = review.conflicts.map((c) => ({
           ...c,
           priorEvidence: restorePii(c.priorEvidence, batch.entries),
@@ -174,7 +192,39 @@ function ProjectChangesInner({
 
   async function handleAccept(conflict: ConflictFinding | null) {
     if (!project || !pendingReview) return;
+    if (pendingReview.conflicts.filter(c => c.conflict).length > 1) {
+      setError("Check one change at a time so each decision can be approved separately.");
+      return;
+    }
     const latest = project.versions[project.versions.length - 1];
+    const review = { ...pendingReview };
+    if (conflict) {
+      const prior = latest.review.findings.find(f => f.id === conflict.decisionId);
+      const replacement = review.findings.find(f => f.status === "confirmed" &&
+        f.source?.messageId === conflict.replyMessageId &&
+        (f.source.quote.includes(conflict.replyEvidence) || conflict.replyEvidence.includes(f.source.quote)));
+      if (!prior || !replacement) {
+        setError("Please clarify the replacement decision before accepting it.");
+        return;
+      }
+      review.findings = review.findings.filter(f => f.source?.messageId !== prior.source?.messageId ||
+        f.source?.quote !== prior.source?.quote);
+      review.conflicts = review.conflicts.filter(c => c !== conflict);
+      review.questions = review.questions.filter(q => q.decisionId !== conflict.decisionId);
+      review.checklistIds = review.checklistIds.filter(id => review.findings.some(f => f.id === id));
+    }
+    Object.assign(review, computeReadiness(review.findings, review.conflicts));
+    const brief = buildEditableBriefFromReview(latest.brief.title, review);
+    brief.summary = latest.brief.summary;
+    // Match by evidence because new findings can renumber the old decision IDs.
+    for (const item of brief.deliverables) {
+      const old = latest.brief.deliverables.find(d => d.messageId === item.messageId && d.quote === item.quote);
+      if (old) Object.assign(item, { text: old.text, confirmed: old.confirmed });
+    }
+    for (const question of brief.questions) {
+      const old = latest.brief.questions.find(q => q.text === question.text);
+      if (old) question.answered = old.answered;
+    }
     try {
       const updated = await commitVersionToDb(project.id, {
         baseVersion: pendingBaseVersion ?? project.currentVersion,
@@ -182,13 +232,8 @@ function ProjectChangesInner({
           ...latest.messages,
           { id: `m${latest.messages.length + 1}`, text: followUpText.trim() },
         ],
-        review: pendingReview,
-        brief: {
-          ...latest.brief,
-          summary: conflict
-            ? `${latest.brief.summary} (Updated: ${conflict.explanation})`
-            : latest.brief.summary,
-        },
+        review,
+        brief,
         note: conflict
           ? `Accepted change on ${conflict.decisionId}`
           : "Logged compatible client reply",
@@ -270,6 +315,7 @@ function ProjectChangesInner({
         eventType: "version_restored",
       });
       setProject(updated);
+      clearPending();
       notify(`Restored v${versionNumber} as v${updated.currentVersion}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not restore version.");
@@ -396,9 +442,17 @@ function ProjectChangesInner({
             conflictingFollowUp: ROUND1_EXAMPLE.changeRequest,
           }}
           followUpText={followUpText}
-          onChangeFollowUpText={setFollowUpText}
+          onChangeFollowUpText={(text) => {
+            if (analyzing) return;
+            clearPending();
+            setFollowUpText(text);
+          }}
           selectedDecisionId={selectedDecisionId}
-          onSelectDecisionId={setSelectedDecisionId}
+          onSelectDecisionId={(decision) => {
+            if (analyzing) return;
+            clearPending();
+            setSelectedDecisionId(decision);
+          }}
           analyzing={analyzing}
           pendingReview={pendingReview}
           onRunFollowUp={() => void runFollowUpCheck()}
