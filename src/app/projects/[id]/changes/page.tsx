@@ -18,7 +18,7 @@ import {
   extractPriorDecisions,
   getProject,
   recordChangeOrderPure,
-  saveProject,
+  updateProjectAtVersion,
   StaleVersionError,
 } from "@/lib/storage/db";
 import { redactBatch, restorePii } from "@/lib/nlp/privacy";
@@ -205,36 +205,46 @@ function ProjectChangesInner({
     }
   }
 
+  async function saveDecision(
+    update: (latest: ProjectRecord) => ProjectRecord,
+    message: string,
+  ) {
+    if (!project || !pendingReview || pendingBaseVersion === null) return;
+    try {
+      const updated = await updateProjectAtVersion(project.id, pendingBaseVersion, update);
+      setProject(updated);
+      clearPending();
+      setError(null);
+      notify(message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save this decision.");
+    }
+  }
+
   async function handleDecline() {
-    if (!project) return;
     const now = new Date().toISOString();
-    const updated: ProjectRecord = {
-      ...project,
+    await saveDecision((latest) => ({
+      ...latest,
       updatedAt: now,
       auditLog: [
         {
           id: `ev-${Date.now()}`,
           timestamp: now,
           type: "change_declined",
-          version: project.currentVersion,
-          summary: `Declined change; kept v${project.currentVersion} intact.`,
+          version: latest.currentVersion,
+          summary: `Declined change; kept v${latest.currentVersion} intact.`,
           detail: followUpText.trim() || undefined,
         },
-        ...project.auditLog,
+        ...latest.auditLog,
       ],
-    };
-    await saveProject(updated);
-    setProject(updated);
-    clearPending();
-    notify(`Declined change — v${project.currentVersion} unchanged.`);
+    }), `Declined change — v${pendingBaseVersion} unchanged.`);
   }
 
   async function handleQuoteSeparately(
     conflict: ConflictFinding,
     draftReply: string,
   ) {
-    if (!project) return;
-    const updated = await recordChangeOrderPure(project, {
+    await saveDecision((latest) => recordChangeOrderPure(latest, {
       decisionId: conflict.decisionId,
       summary: conflict.explanation,
       priorQuote: conflict.priorEvidence,
@@ -242,11 +252,7 @@ function ProjectChangesInner({
       possibleImpacts: conflict.possibleImpacts,
       status: "proposed",
       draftReply,
-    });
-    await saveProject(updated);
-    setProject(updated);
-    clearPending();
-    notify(`Saved separate quote — v${project.currentVersion} unchanged.`);
+    }), `Saved separate quote — v${pendingBaseVersion} unchanged.`);
   }
 
   async function handleRestore(versionNumber: number) {
@@ -287,23 +293,26 @@ function ProjectChangesInner({
     } catch (err) {
       if (err instanceof StaleVersionError) {
         const now = new Date().toISOString();
-        const updated: ProjectRecord = {
-          ...project,
-          auditLog: [
-            {
-              id: `ev-${Date.now()}`,
-              timestamp: now,
-              type: "stale_reply_blocked",
-              version: project.currentVersion,
-              summary: "Blocked stale reply from overwriting current brief.",
-              detail: err.message,
-            },
-            ...project.auditLog,
-          ],
-        };
-        await saveProject(updated);
-        setProject(updated);
-        setError(err.message);
+        try {
+          const updated = await updateProjectAtVersion(project.id, project.currentVersion, (current) => ({
+            ...current,
+            auditLog: [
+              {
+                id: `ev-${Date.now()}`,
+                timestamp: now,
+                type: "stale_reply_blocked",
+                version: current.currentVersion,
+                summary: "Blocked stale reply from overwriting current brief.",
+                detail: err.message,
+              },
+              ...current.auditLog,
+            ],
+          }));
+          setProject(updated);
+          setError(err.message);
+        } catch (saveError) {
+          setError(saveError instanceof Error ? saveError.message : "Could not record the blocked reply.");
+        }
         notify("Stale reply blocked.");
       }
     }

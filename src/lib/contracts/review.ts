@@ -1,9 +1,13 @@
 import { z } from "zod";
 
-const findingIdRegex = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
-const nonBlankString = z.string().refine((s) => s.trim().length > 0, {
-  message: "Must not be blank",
-});
+const id = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
+// Zod's string max counts code points. C1 counts JavaScript UTF-16 units.
+const nonBlank = (limit: number) => z.string()
+  .regex(/\S/, "Must not be blank")
+  .refine((text) => text.length <= limit, "Maximum length is " + limit + " UTF-16 units");
+const prose = nonBlank(600);
+const message = z.strictObject({ id, text: nonBlank(6000) });
+const positiveVersion = z.int().positive();
 
 export const findingKindSchema = z.enum([
   "deliverable",
@@ -27,75 +31,59 @@ export const changedFieldSchema = z.enum([
   "exclusion",
 ]);
 
-export const sourceCitationStrictSchema = z
-  .object({
-    messageId: nonBlankString,
-    quote: nonBlankString,
-  })
-  .strict();
+export const sourceCitationStrictSchema = z.strictObject({
+  messageId: id,
+  quote: nonBlank(1000),
+});
 
-export const candidateFindingSchema = z
-  .object({
-    id: z.string().regex(findingIdRegex, "Invalid finding ID"),
-    status: findingStatusSchema,
-    kind: findingKindSchema,
-    value: z.string().nullable(),
-    source: sourceCitationStrictSchema.nullable(),
-  })
-  .strict()
-  .superRefine((f, ctx) => {
-    if (f.status === "confirmed") {
-      if (!f.value || f.value.trim().length === 0) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Confirmed finding requires a nonblank value",
-          path: ["value"],
-        });
-      }
-      if (!f.source) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Confirmed finding requires a source quote",
-          path: ["source"],
-        });
-      }
-    } else if (f.status === "unclear") {
-      if (f.value !== null) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Unclear finding must have value: null",
-          path: ["value"],
-        });
-      }
-      if (!f.source) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Unclear finding requires a source quote",
-          path: ["source"],
-        });
-      }
-    } else if (f.status === "missing") {
-      if (f.value !== null) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Missing finding must have value: null",
-          path: ["value"],
-        });
-      }
-      if (f.source !== null) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Missing finding must have source: null",
-          path: ["source"],
-        });
-      }
-    }
-  });
+const findingFields = { id, kind: findingKindSchema };
+const confirmedFinding = z.strictObject({
+  ...findingFields,
+  status: z.literal("confirmed"),
+  value: prose,
+  source: sourceCitationStrictSchema,
+});
+
+export const candidateFindingSchema = z.discriminatedUnion("status", [
+  confirmedFinding,
+  z.strictObject({
+    ...findingFields,
+    status: z.literal("unclear"),
+    value: z.null(),
+    source: sourceCitationStrictSchema,
+  }),
+  z.strictObject({
+    ...findingFields,
+    status: z.literal("missing"),
+    value: z.null(),
+    source: z.null(),
+  }),
+]);
+export type Finding = z.infer<typeof candidateFindingSchema>;
+
+export const reviewRequestSchema = z.discriminatedUnion("mode", [
+  z.strictObject({
+    mode: z.literal("initial"),
+    baseVersion: z.literal(0),
+    messages: z.tuple([message]),
+    priorDecisions: z.tuple([]),
+  }),
+  z.strictObject({
+    mode: z.literal("followup"),
+    baseVersion: positiveVersion,
+    messages: z.tuple([message, message]).refine(([original, reply]) => original.id !== reply.id, {
+      message: "Reply ID must differ from the original message ID",
+      path: [1, "id"],
+    }),
+    priorDecisions: z.tuple([confirmedFinding]),
+  }),
+]);
+export type ReviewRequest = z.infer<typeof reviewRequestSchema>;
 
 export const candidateQuestionSchema = z
   .object({
-    decisionId: z.string().regex(findingIdRegex),
-    text: nonBlankString,
+    decisionId: id,
+    text: prose,
   })
   .strict();
 
@@ -105,12 +93,12 @@ export const candidateQuestionSchema = z
  */
 export const initialCandidateSchema = z
   .object({
-    findings: z.array(candidateFindingSchema),
+    findings: z.array(candidateFindingSchema).max(30),
     questions: z.array(candidateQuestionSchema).max(3),
   })
   .strict()
   .superRefine((data, ctx) => {
-    const byId = new Map<string, z.infer<typeof candidateFindingSchema>>();
+    const byId = new Map<string, Finding>();
     for (let i = 0; i < data.findings.length; i += 1) {
       const f = data.findings[i];
       if (byId.has(f.id)) {
@@ -168,25 +156,34 @@ export const initialCandidateSchema = z
 
 export type InitialCandidate = z.infer<typeof initialCandidateSchema>;
 
+// safeExtend retains the candidate's uniqueness and question-link checks.
+export const initialResponseSchema = initialCandidateSchema.safeExtend({
+  baseVersion: z.literal(0),
+  checklistIds: z.array(id).max(30).refine((ids) => new Set(ids).size === ids.length, {
+    message: "Checklist IDs must be distinct",
+  }),
+});
+export type InitialResponse = z.infer<typeof initialResponseSchema>;
+
 /**
  * Shared strict follow-up model candidate contract (matches src/lib/ai/followup.ts).
  */
 export const followupCandidateSchema = z
   .object({
-    decisionId: z.string().regex(findingIdRegex),
+    decisionId: id,
     verdict: z.enum(["compatible", "clarify", "conflict"]),
     replySource: sourceCitationStrictSchema,
-    changedFields: z.array(changedFieldSchema),
+    changedFields: z.array(changedFieldSchema).max(changedFieldSchema.options.length),
     proposed: z
       .object({
         kind: findingKindSchema,
-        value: nonBlankString,
+        value: prose,
       })
       .strict()
       .nullable(),
-    possibleImpact: nonBlankString.nullable(),
-    question: nonBlankString.nullable(),
-    suggestedReply: nonBlankString,
+    possibleImpact: prose.nullable(),
+    question: prose.nullable(),
+    suggestedReply: prose,
   })
   .strict()
   .superRefine((c, ctx) => {
@@ -229,3 +226,22 @@ export const followupCandidateSchema = z
   });
 
 export type FollowupCandidate = z.infer<typeof followupCandidateSchema>;
+
+export const followupResponseSchema = followupCandidateSchema.safeExtend({
+  baseVersion: positiveVersion,
+  previousSource: sourceCitationStrictSchema,
+  proposalId: id.regex(/^p_.+$/).nullable(),
+}).refine((result) => (result.verdict === "conflict") === (result.proposalId !== null), {
+  message: "Only conflicts require a proposal ID",
+  path: ["proposalId"],
+});
+export type FollowupResponse = z.infer<typeof followupResponseSchema>;
+
+export const errorResponseSchema = z.strictObject({
+  error: z.strictObject({
+    code: prose,
+    message: prose,
+    field: prose.optional(),
+  }),
+});
+export type ErrorResponse = z.infer<typeof errorResponseSchema>;
