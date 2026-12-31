@@ -1,12 +1,15 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// Never reuse a developer's server or spend live quota during browser tests.
+const baseURL = "http://127.0.0.1:3197";
+
 export default defineConfig({
   testDir: "./tests/e2e",
   timeout: 120_000, expect: { timeout: 15_000 },
   retries: 0,
   reporter: "list",
   use: {
-    baseURL: "http://127.0.0.1:3000",
+    baseURL,
     trace: "retain-on-failure",
   },
   projects: [
@@ -51,9 +54,10 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000",
-    url: "http://127.0.0.1:3000",
-    reuseExistingServer: true,
+    command: "node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3197",
+    url: baseURL,
+    env: { GEMINI_API_KEY: "", GEMINI_MODEL: "" },
+    reuseExistingServer: false,
     timeout: 60_000,
   },
 });

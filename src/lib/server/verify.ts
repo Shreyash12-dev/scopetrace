@@ -94,7 +94,11 @@ export function verifyModelOutput(
     }
 
     // Negation-boundary context check: protect against partial quote inversion
-    const enclosing = getEnclosingSentence(msgText, span.charStart, span.charEnd);
+    // An exact quote can already include the sentence terminator. Starting the
+    // forward scan beyond it would attach the next sentence's negation.
+    const end = /[.!?\n]$/.test(msgText.slice(span.charStart, span.charEnd))
+      ? span.charEnd - 1 : span.charEnd;
+    const enclosing = getEnclosingSentence(msgText, span.charStart, end);
     const quoteHasNeg = detectNegation(item.source.quote);
     const sentenceHasNeg = detectNegation(enclosing.sentence);
     let finalQuote = msgText.slice(span.charStart, span.charEnd);

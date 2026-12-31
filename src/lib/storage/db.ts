@@ -276,10 +276,10 @@ export async function createProjectPure(
   };
 }
 
-export async function recordChangeOrderPure(
+export function recordChangeOrderPure(
   project: ProjectRecord,
   card: Omit<ChangeOrderCard, "id" | "createdAt">,
-): Promise<ProjectRecord> {
+): ProjectRecord {
   const now = new Date().toISOString();
   const created: ChangeOrderCard = {
     ...card,
@@ -411,34 +411,43 @@ export async function appendProjectEvent(candidate: ProjectRecord, baseVersion: 
   return updated;
 }
 
-/**
- * Atomic cross-tab safe commit: re-reads the latest version from IndexedDB
- * inside a readwrite transaction before committing, blocking stale writes from
- * another open tab that still holds an older baseVersion in React state.
- */
+// Always apply the change to the latest stored record, even when two tabs
+// share a version number. Quotes and audit entries do not increment it.
+export async function updateProjectAtVersion(
+  projectId: string,
+  baseVersion: number,
+  update: (latest: ProjectRecord) => ProjectRecord,
+): Promise<ProjectRecord> {
+  const db = await getDb();
+  const tx = db.transaction("projects", "readwrite");
+  const latest = await tx.store.get(projectId);
+  if (!latest) throw new Error("Project no longer exists in local storage.");
+  if (latest.currentVersion !== baseVersion) {
+    throw new StaleVersionError(baseVersion, latest.currentVersion);
+  }
+  const updated = update(latest);
+  await tx.store.put(updated);
+  await tx.done;
+  return updated;
+}
+
 export async function commitVersionToDb(
   projectId: string,
   options: Parameters<typeof commitNewVersionPure>[1],
 ): Promise<ProjectRecord> {
-  const db = await getDb();
-  const current = await db.get("projects", projectId);
+  const current = await getProject(projectId);
   if (!current) {
     throw new Error("Project no longer exists in local storage.");
   }
+  // Compute the asynchronous content hash outside the IndexedDB transaction.
   const updated = await commitNewVersionPure(current, options);
-  const tx = db.transaction("projects", "readwrite");
-  const latest = await tx.store.get(projectId);
-  if (!latest) {
-    throw new Error("Project was deleted in another tab.");
-  }
-  if (latest.currentVersion !== options.baseVersion) {
-    throw new StaleVersionError(options.baseVersion, latest.currentVersion);
-  }
-  updated.auditLog = [updated.auditLog[0], ...latest.auditLog];
-  updated.changeOrders = latest.changeOrders;
-  await tx.store.put(updated);
-  await tx.done;
-  return updated;
+  return updateProjectAtVersion(projectId, options.baseVersion, (latest) => ({
+    ...latest,
+    updatedAt: updated.updatedAt,
+    currentVersion: updated.currentVersion,
+    versions: updated.versions,
+    auditLog: [updated.auditLog[0], ...latest.auditLog],
+  }));
 }
 
 export async function deleteProject(id: string): Promise<void> {
