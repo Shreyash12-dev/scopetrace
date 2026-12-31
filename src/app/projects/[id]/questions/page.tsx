@@ -121,7 +121,10 @@ function ProjectQuestionsInner({
       const batch = redactBatch([
         ...latest.messages.map((m) => m.text),
         reply,
-        ...priorDecs.map((d) => d.quote),
+        ...priorDecs.flatMap((d) => [
+          d.quote, d.value, d.triple?.actor ?? "", d.triple?.action ?? "",
+          d.triple?.timing ?? "", d.triple?.condition ?? "",
+        ]),
       ]);
       const msgCount = latest.messages.length;
 
@@ -135,11 +138,16 @@ function ProjectQuestionsInner({
             ...latest.messages.map((m, i) => ({ ...m, text: batch.redactedTexts[i] })),
             { id: `m${msgCount + 1}`, text: batch.redactedTexts[msgCount] },
           ],
-          priorDecisions: priorDecs.map((d, i) => ({
-            ...d,
-            quote: batch.redactedTexts[msgCount + 1 + i],
-          })),
-          engineMode: "hybrid",
+          priorDecisions: priorDecs.map((d, i) => {
+            const offset = msgCount + 1 + i * 6;
+            const [quote, value, actor, action, timing, condition] = batch.redactedTexts.slice(offset, offset + 6);
+            return {
+              ...d, quote, value,
+              triple: d.triple && { ...d.triple, actor: actor || null, action: action || null,
+                timing: timing || null, condition: condition || null },
+            };
+          }),
+          engineMode: project.localOnly ? "local_only" : "hybrid",
           modelVariant: "accurate",
           piiRedactedCount: batch.entries.length,
         }),
@@ -151,6 +159,11 @@ function ProjectQuestionsInner({
 
       const review = data as ReviewResponse;
       if (batch.entries.length > 0) {
+        review.findings = review.findings.map((f) => ({
+          ...f,
+          value: f.value && restorePii(f.value, batch.entries),
+          source: f.source && { ...f.source, quote: restorePii(f.source.quote, batch.entries) },
+        }));
         review.conflicts = review.conflicts.map((c) => ({
           ...c,
           priorEvidence: restorePii(c.priorEvidence, batch.entries),

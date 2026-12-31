@@ -328,6 +328,7 @@ export interface BriefVersion {
 }
 
 export interface ProjectRecord {
+  localOnly?: boolean;
   id: string;
   name: string;
   domain: string;

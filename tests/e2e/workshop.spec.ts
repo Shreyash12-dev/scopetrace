@@ -1,0 +1,53 @@
+import { expect, test } from "@playwright/test";
+
+test("workshop approval, stale decline and separate quote preserve the launch plan", async ({page, context}) => {
+  test.setTimeout(150_000);
+  const modes: string[] = [];
+  page.on("request", r => {
+    if (r.url().endsWith("/api/review")) modes.push(r.postDataJSON().engineMode);
+  });
+  await page.goto("/projects");
+  await page.getByRole("button", {name:"Fill workshop example"}).click();
+  await page.getByRole("button", {name:"Review request"}).click();
+  await page.getByRole("button", {name:"Keep Local Only"}).click();
+  await page.waitForURL(/\/brief$/);
+  const brief = page.url();
+  await page.getByRole("link", {name:"Changes"}).first().click();
+  const input = page.locator("#followup-input");
+  const check = page.getByRole("button", {name:"Check change"});
+  await input.fill("Staff will confirm each place. Email us the registration details. Launch on 15 March.");
+  await check.click();
+  await page.getByRole("button", {name:"Save in v2"}).click();
+  await expect(page.getByText(/Saved new version v2/)).toBeVisible();
+  await input.fill("Confirm on submission.");
+  await check.click();
+  const quote = page.getByRole("button", {name:/Quote separately/}).first();
+  await expect(quote).toBeVisible();
+  await input.fill("Something else");
+  await expect(quote).toHaveCount(0);
+  await input.fill("Confirm on submission.");
+  await check.click();
+  await expect(quote).toBeVisible();
+  const tab = await context.newPage();
+  await tab.goto(brief);
+  const summary = tab.locator("#brief-summary");
+  await summary.fill("Keep the manual launch plan");
+  await summary.blur();
+  await expect(tab.getByText(/Saved edit as v3/)).toBeVisible();
+  await page.getByRole("button", {name:/Decline \(keep/}).first().click();
+  await expect(page.getByText(/Stale update blocked/).first()).toBeVisible();
+  await page.reload();
+  await input.fill("Confirm on submission.");
+  await check.click();
+  await page.locator('textarea[id^="reply-"]').first().fill("Separate estimate for instant booking");
+  await quote.click();
+  await expect(page.getByText("Separate quotes (1)")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Separate estimate for instant booking")).toBeVisible();
+  await tab.reload();
+  await expect(summary).toHaveValue("Keep the manual launch plan");
+  await expect(tab.getByText(/Version\s*v3/i)).toBeVisible();
+  await expect(tab.locator("input, textarea").filter({visible:true}).evaluateAll(nodes =>
+    nodes.map(n => (n as HTMLInputElement).value).join(" "))).resolves.toContain("15 March");
+  expect(modes).toEqual(Array(5).fill("local_only"));
+});

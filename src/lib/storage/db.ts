@@ -78,8 +78,13 @@ export function buildEditableBriefFromReview(
   review: ReviewResponse,
 ): EditableBriefFields {
   const checklistSet = new Set(review.checklistIds);
+  for (const f of review.findings) {
+    if (f.status === "confirmed" && ["date", "decision", "responsibility"].includes(f.kind)) {
+      checklistSet.add(f.id);
+    }
+  }
   const deliverables = review.findings
-    .filter((f) => checklistSet.has(f.id))
+    .filter((f) => f.status === "confirmed" && f.kind !== "exclusion" && checklistSet.has(f.id))
     .map((f) => ({
       id: f.id,
       text: f.value ?? f.source?.quote ?? "Confirmed deliverable",
@@ -379,7 +384,31 @@ export async function getProject(id: string): Promise<ProjectRecord | undefined>
 
 export async function saveProject(project: ProjectRecord): Promise<void> {
   const db = await getDb();
-  await db.put("projects", project);
+  await db.add("projects", project);
+}
+
+// Append only the new event and optional quote. Other tabs may have recorded
+// events without advancing the brief version.
+export async function appendProjectEvent(candidate: ProjectRecord, baseVersion: number) {
+  const db = await getDb();
+  const tx = db.transaction("projects", "readwrite");
+  const latest = await tx.store.get(candidate.id);
+  if (!latest) throw new Error("Project was deleted in another tab.");
+  if (latest.currentVersion !== baseVersion) {
+    throw new StaleVersionError(baseVersion, latest.currentVersion);
+  }
+  const event = candidate.auditLog[0];
+  const updated = {
+    ...latest,
+    updatedAt: event.timestamp,
+    auditLog: [event, ...latest.auditLog],
+    changeOrders: event.type === "quote_separately"
+      ? [candidate.changeOrders[0], ...latest.changeOrders]
+      : latest.changeOrders,
+  };
+  await tx.store.put(updated);
+  await tx.done;
+  return updated;
 }
 
 /**
@@ -400,13 +429,13 @@ export async function commitVersionToDb(
   const tx = db.transaction("projects", "readwrite");
   const latest = await tx.store.get(projectId);
   if (!latest) {
-    tx.abort();
     throw new Error("Project was deleted in another tab.");
   }
   if (latest.currentVersion !== options.baseVersion) {
-    tx.abort();
     throw new StaleVersionError(options.baseVersion, latest.currentVersion);
   }
+  updated.auditLog = [updated.auditLog[0], ...latest.auditLog];
+  updated.changeOrders = latest.changeOrders;
   await tx.store.put(updated);
   await tx.done;
   return updated;

@@ -55,18 +55,21 @@ export function runLocalHeuristicReview(req: ReviewRequest): ReviewResponse {
     const clauses = segmentClauses(msg.id, msg.text);
     for (const clause of clauses) {
       const id = `d${fIdx++}`;
-      const vagueTerms = detectVagueTerms(clause.text);
+      // "As soon as the student submits" names a trigger, unlike "launch soon".
+      // Keep the original clause for exact quotes and source offsets.
+      const analysisText = clause.text.replace(/\bas\s+soon\s+as\b(?!\s+possible\b)/gi, "when");
+      const vagueTerms = detectVagueTerms(analysisText);
       const isNegated = detectNegation(clause.text);
-      const ambiguity = computeAmbiguityScore(clause.text);
-      const kind = classifyClauseKind(clause.text);
-      const nfrTags = detectNfrTags(clause.text);
+      const ambiguity = computeAmbiguityScore(analysisText);
+      const kind = classifyClauseKind(analysisText);
+      const nfrTags = detectNfrTags(analysisText);
       const triple = inferSemanticTriple(clause.text);
 
       let status: Finding["status"] = "confirmed";
       if (vagueTerms.length > 0 && !isNegated) {
         status = "unclear";
       }
-      if (kind === "date" && !hasDate && /\b(?:soon|asap|quickly|later)\b/i.test(clause.text)) {
+      if (kind === "date" && !hasDate && /\b(?:soon|asap|quickly|later)\b/i.test(analysisText)) {
         status = "unclear";
       }
 
@@ -117,7 +120,20 @@ export function runLocalHeuristicReview(req: ReviewRequest): ReviewResponse {
   }
 
   // Explicit missing decisions (source: null, value: null)
-  if (req.mode === "initial") {
+  // A later explicit launch date resolves the earlier vague deadline.
+  const date = [...findings].reverse().find(f => f.kind === "date" && f.status === "confirmed");
+  if (date?.source) {
+    const index = req.messages.findIndex(m => m.id === date.source?.messageId);
+    const older = new Set(req.messages.slice(0, index).map(m => m.id));
+    for (const f of [...findings]) {
+      if (f.kind !== "date" || f.status !== "unclear" || !f.source || !older.has(f.source.messageId)) continue;
+      findings.splice(findings.indexOf(f), 1);
+      const q = questions.findIndex(q => q.decisionId === f.id);
+      if (q >= 0) questions.splice(q, 1);
+    }
+  }
+
+  {
     if (hasRegistrationOrBooking && !hasStaffApprovalMention) {
       const id = `d${fIdx++}`;
       findings.push({
@@ -207,6 +223,8 @@ export function runLocalHeuristicReview(req: ReviewRequest): ReviewResponse {
       });
     }
   }
+
+  questions.forEach((q, i) => { q.id = `q${i + 1}`; });
 
   // Follow-up conflict checks against priorDecisions
   const effectivePrior: PriorDecision[] = req.priorDecisions;
