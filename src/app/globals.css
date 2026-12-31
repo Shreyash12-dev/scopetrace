@@ -1,61 +1,44 @@
 @import "tailwindcss";
 
 :root {
-  --surface: #f7f6f2;
-  --surface-elevated: #ffffff;
-  --surface-subtle: #efede6;
-  --border: #e2dfd5;
-  --border-strong: #c9c4b6;
-  --text-primary: #1c1917;
-  --text-muted: #5c584f;
-  --accent: #1e3a5f;
-  --accent-hover: #152b47;
-  --accent-soft: #e9eff7;
-  --confirmed-bg: #ecf5ee;
-  --confirmed-fg: #165b33;
-  --confirmed-bd: #b7dcc3;
-  --unclear-bg: #fdf4e7;
-  --unclear-fg: #9a4a0c;
-  --unclear-bd: #f0cfa1;
-  --missing-bg: #f1f3f5;
-  --missing-fg: #3e4c59;
-  --missing-bd: #cfd7df;
-  --exclusion-bg: #fbecee;
-  --exclusion-fg: #911a32;
-  --exclusion-bd: #e8bac4;
-  --conflict-bg: #fdecec;
-  --conflict-fg: #9b1c1c;
-  --conflict-bd: #efb5b5;
-}
+  /* Paper-craft palette matching Round 1 deck: Cream / Deep Green / Rust */
+  --surface: #f7f2e8;
+  --surface-elevated: #fffdf8;
+  --surface-subtle: #efe8da;
+  --border: #ddd3bf;
+  --border-strong: #c4b69b;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --surface: #121210;
-    --surface-elevated: #1b1b18;
-    --surface-subtle: #24231f;
-    --border: #2e2d28;
-    --border-strong: #45433b;
-    --text-primary: #f4f2ec;
-    --text-muted: #a8a295;
-    --accent: #7da6db;
-    --accent-hover: #9bbbe4;
-    --accent-soft: #1b2839;
-    --confirmed-bg: #13281d;
-    --confirmed-fg: #7fd49f;
-    --confirmed-bd: #245238;
-    --unclear-bg: #2e2112;
-    --unclear-fg: #f3ba75;
-    --unclear-bd: #5e3f1b;
-    --missing-bg: #1f2429;
-    --missing-fg: #b6c2cf;
-    --missing-bd: #394450;
-    --exclusion-bg: #31171d;
-    --exclusion-fg: #f499ab;
-    --exclusion-bd: #632836;
-    --conflict-bg: #331616;
-    --conflict-fg: #f59898;
-    --conflict-bd: #6b2626;
-  }
+  --text-primary: #231f1b;
+  --text-muted: #5d554a;
+
+  --accent: #1d4737; /* Deep green */
+  --accent-hover: #143327;
+  --accent-soft: #e6efe9;
+
+  --rust: #b44d2a; /* Rust accent */
+  --rust-hover: #933a1d;
+  --rust-soft: #f9ebe5;
+
+  /* Status tokens (derived strictly from deep green / rust / warm slate) */
+  --confirmed-bg: #e7f1ea;
+  --confirmed-fg: #1a4b34;
+  --confirmed-bd: #b3cfb9;
+
+  --unclear-bg: #faefe6;
+  --unclear-fg: #9a3f1a;
+  --unclear-bd: #e5bfa6;
+
+  --missing-bg: #eee9de;
+  --missing-fg: #4b463e;
+  --missing-bd: #cfc6b4;
+
+  --exclusion-bg: #f8e9e5;
+  --exclusion-fg: #8c2d1d;
+  --exclusion-bd: #e0b5aa;
+
+  --conflict-bg: #f9e8e3;
+  --conflict-fg: #962614;
+  --conflict-bd: #dfa89b;
 }
 
 @theme inline {
@@ -66,7 +49,9 @@
   --color-text-primary: var(--text-primary);
   --color-text-muted: var(--text-muted);
   --color-accent: var(--accent);
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --color-rust: var(--rust);
+  --font-serif: var(--font-newsreader), Georgia, Cambria, serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
@@ -80,6 +65,13 @@ body {
   color: var(--text-primary);
   font-family: var(--font-sans);
   overflow-x: hidden;
+}
+
+h1,
+h2,
+h3,
+.font-heading {
+  font-family: var(--font-serif);
 }
 
 :focus-visible {
@@ -114,10 +106,5 @@ body {
   body {
     background: #ffffff !important;
     color: #111111 !important;
-  }
-  .print-card {
-    border: 1px solid #d4d4d4 !important;
-    box-shadow: none !important;
-    break-inside: avoid;
   }
 }

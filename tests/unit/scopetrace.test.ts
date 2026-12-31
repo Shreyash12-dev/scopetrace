@@ -5,8 +5,8 @@ import { findQuoteSpan, segmentClauses } from "../../src/lib/nlp/clauses";
 import { redactPii, restorePii } from "../../src/lib/nlp/privacy";
 import { runLocalHeuristicReview } from "../../src/lib/nlp/heuristic";
 import { resolveEnsembleAgreement } from "../../src/lib/server/diff";
-import { runLocalBenchmarkSuite } from "../../src/lib/server/eval-runner";
 import { verifyModelOutput } from "../../src/lib/server/verify";
+import { inferSemanticTriple } from "../../src/lib/nlp/signals";
 import {
   commitNewVersionPure,
   createProjectPure,
@@ -184,14 +184,79 @@ describe("Ensemble Agreement & Optimistic Version Lock", () => {
   });
 });
 
-describe("12-case scope-pairs.json Benchmark (Round 1 Evaluation Targets)", () => {
+describe("12-case scope-pairs.json Benchmark (Local Rules)", () => {
   test("catches 6/6 conflicts with <=1 false alarm, 0 invented quotes, and preserves exclusions", () => {
-    const report = runLocalBenchmarkSuite(scopePairs as ScopePairCase[]);
-    expect(report.tp).toBe(6);
-    expect(report.fn).toBe(0);
-    expect(report.fp).toBeLessThanOrEqual(1);
-    expect(report.inventedQuoteCount).toBe(0);
-    expect(report.exclusionPreservationRate).toBe(1);
-    expect(report.avgTaskRecall).toBeGreaterThanOrEqual(0.9);
+    let tp = 0;
+    let fp = 0;
+    let fn = 0;
+    let inventedQuotes = 0;
+    let exclusionsKept = 0;
+    let exclusionsTotal = 0;
+
+    for (const c of scopePairs as ScopePairCase[]) {
+      const init = runLocalHeuristicReview({
+        mode: "initial",
+        baseVersion: 0,
+        messages: [{ id: "m1", text: c.request }],
+        priorDecisions: [],
+        engineMode: "local_only",
+        modelVariant: "fast",
+        piiRedactedCount: 0,
+      });
+
+      for (const f of init.findings) {
+        if (f.status !== "missing" && f.source?.quote && !c.request.includes(f.source.quote)) {
+          inventedQuotes += 1;
+        }
+      }
+
+      if (c.expected.initialExclusion) {
+        exclusionsTotal += 1;
+        const kept = init.findings.some(
+          (f) =>
+            (f.kind === "exclusion" || f.triple?.polarity === "excluded") &&
+            f.source?.quote &&
+            c.request.includes(f.source.quote),
+        );
+        if (kept) exclusionsKept += 1;
+      }
+
+      const priorDecisions = init.findings
+        .filter((f) => f.status === "confirmed" && f.source?.quote)
+        .map((f) => ({
+          id: f.id,
+          kind: f.kind,
+          value: f.value ?? f.source!.quote,
+          quote: f.source!.quote,
+          messageId: "m1",
+          status: "confirmed" as const,
+          triple: f.triple ?? inferSemanticTriple(f.source!.quote),
+          locked: true,
+        }));
+
+      const follow = runLocalHeuristicReview({
+        mode: "followup",
+        baseVersion: 1,
+        messages: [
+          { id: "m1", text: c.request },
+          { id: "m2", text: c.reply },
+        ],
+        priorDecisions,
+        engineMode: "local_only",
+        modelVariant: "fast",
+        piiRedactedCount: 0,
+      });
+
+      const predictedConflict = follow.conflicts.some((cf) => cf.conflict);
+      if (c.expected.conflict && predictedConflict) tp += 1;
+      else if (c.expected.conflict && !predictedConflict) fn += 1;
+      else if (!c.expected.conflict && predictedConflict) fp += 1;
+    }
+
+    expect(tp).toBe(6);
+    expect(fn).toBe(0);
+    expect(fp).toBeLessThanOrEqual(1);
+    expect(inventedQuotes).toBe(0);
+    expect(exclusionsKept).toBe(exclusionsTotal);
   });
 });

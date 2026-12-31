@@ -6,10 +6,29 @@ interface Bucket {
 const buckets = new Map<string, Bucket>();
 const WINDOW_MS = 60_000;
 const MAX_REQUESTS = 30;
+const MAX_TRACKED_KEYS = 500;
 
-// ponytail: in-memory sliding window limiter works cleanly for single-instance demos; swap to Upstash/KV if scaling across multi-region edge nodes.
-export function checkRateLimit(key: string): { allowed: boolean; remaining: number; retryAfterSec: number } {
+function pruneExpired(now: number): void {
+  if (buckets.size < MAX_TRACKED_KEYS) return;
+  for (const [key, bucket] of buckets) {
+    if (bucket.resetAt <= now) buckets.delete(key);
+  }
+  // If still oversized under heavy flood, drop oldest entries
+  if (buckets.size >= MAX_TRACKED_KEYS) {
+    const firstKey = buckets.keys().next().value;
+    if (firstKey !== undefined) buckets.delete(firstKey);
+  }
+}
+
+export function checkRateLimit(rawKey: string): {
+  allowed: boolean;
+  remaining: number;
+  retryAfterSec: number;
+} {
   const now = Date.now();
+  const key = rawKey.slice(0, 64) || "local";
+  pruneExpired(now);
+
   const existing = buckets.get(key);
   if (!existing || existing.resetAt <= now) {
     buckets.set(key, { count: 1, resetAt: now + WINDOW_MS });
@@ -23,5 +42,9 @@ export function checkRateLimit(key: string): { allowed: boolean; remaining: numb
     };
   }
   existing.count += 1;
-  return { allowed: true, remaining: MAX_REQUESTS - existing.count, retryAfterSec: 0 };
+  return {
+    allowed: true,
+    remaining: MAX_REQUESTS - existing.count,
+    retryAfterSec: 0,
+  };
 }

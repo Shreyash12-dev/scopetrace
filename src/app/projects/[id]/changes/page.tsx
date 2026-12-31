@@ -1,0 +1,415 @@
+"use client";
+
+import React, { Suspense, use, useEffect, useState } from "react";
+import Link from "next/link";
+import { AlertTriangle } from "lucide-react";
+import { AppShell } from "@/components/AppShell";
+import { ScopeGuardPanel } from "@/components/changes/ScopeGuardPanel";
+import { VersionTimelinePanel } from "@/components/history/VersionTimelinePanel";
+import type {
+  ConflictFinding,
+  ProjectRecord,
+  ReviewResponse,
+} from "@/lib/contracts";
+import { ROUND1_EXAMPLE } from "@/lib/demo/scenarios";
+import {
+  commitNewVersionPure,
+  commitVersionToDb,
+  extractPriorDecisions,
+  getProject,
+  recordChangeOrderPure,
+  saveProject,
+  StaleVersionError,
+} from "@/lib/storage/db";
+import { redactBatch, restorePii } from "@/lib/nlp/privacy";
+
+const PENDING_REPLY_PREFIX = "scopetrace-pending-reply-";
+
+export default function ProjectChangesPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[var(--surface)] p-6">
+          <div className="skeleton h-12 w-72 mx-auto" />
+        </div>
+      }
+    >
+      <ProjectChangesInner params={params} />
+    </Suspense>
+  );
+}
+
+function ProjectChangesInner({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = use(params);
+  const [project, setProject] = useState<ProjectRecord | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [followUpText, setFollowUpText] = useState("");
+  const [selectedDecisionId, setSelectedDecisionId] = useState("");
+  const [pendingBaseVersion, setPendingBaseVersion] = useState<number | null>(null);
+  const [pendingReview, setPendingReview] = useState<ReviewResponse | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    getProject(id)
+      .then((found) => {
+        setProject(found ?? null);
+        if (found) {
+          const latestFound = found.versions[found.versions.length - 1];
+          const firstConfirmed = latestFound.review.findings.find(
+            (f) => f.status === "confirmed" && Boolean(f.source?.quote),
+          );
+          if (firstConfirmed) setSelectedDecisionId(firstConfirmed.id);
+          let raw: string | null = null;
+          try {
+            raw = sessionStorage.getItem(`${PENDING_REPLY_PREFIX}${found.id}`);
+          } catch {
+            raw = null;
+          }
+          if (raw) {
+            try {
+              const parsed = JSON.parse(raw) as {
+                baseVersion: number;
+                replyText: string;
+                review: ReviewResponse;
+              };
+              setFollowUpText(parsed.replyText);
+              setPendingBaseVersion(parsed.baseVersion);
+              setPendingReview(parsed.review);
+            } catch {
+              // ignore corrupt session entry
+            }
+          }
+        }
+      })
+      .catch(() => setError("Could not read this project from browser storage."))
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  function notify(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2800);
+  }
+
+  function clearPending() {
+    setPendingReview(null);
+    setPendingBaseVersion(null);
+    if (project) {
+      try {
+        sessionStorage.removeItem(`${PENDING_REPLY_PREFIX}${project.id}`);
+      } catch {
+        // ignore blocked sessionStorage
+      }
+    }
+  }
+
+  async function runFollowUpCheck() {
+    if (!project || !followUpText.trim()) return;
+    setAnalyzing(true);
+    setError(null);
+    const latest = project.versions[project.versions.length - 1];
+    try {
+      const reply = followUpText.trim();
+      const extracted = extractPriorDecisions(latest);
+      // Put user-selected decision first so single-finding follow-up compares the chosen decision
+      const priorDecs = selectedDecisionId
+        ? [
+            ...extracted.filter((d) => d.id === selectedDecisionId),
+            ...extracted.filter((d) => d.id !== selectedDecisionId),
+          ]
+        : extracted;
+      const batch = redactBatch([
+        ...latest.messages.map((m) => m.text),
+        reply,
+        ...priorDecs.map((d) => d.quote),
+      ]);
+      const msgCount = latest.messages.length;
+
+      const res = await fetch("/api/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "followup",
+          baseVersion: project.currentVersion,
+          messages: [
+            ...latest.messages.map((m, i) => ({ ...m, text: batch.redactedTexts[i] })),
+            { id: `m${msgCount + 1}`, text: batch.redactedTexts[msgCount] },
+          ],
+          priorDecisions: priorDecs.map((d, i) => ({
+            ...d,
+            quote: batch.redactedTexts[msgCount + 1 + i],
+          })),
+          engineMode: "hybrid",
+          modelVariant: "accurate",
+          piiRedactedCount: batch.entries.length,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error ?? "Follow-up check failed.");
+      const review = data as ReviewResponse;
+      if (batch.entries.length > 0) {
+        review.conflicts = review.conflicts.map((c) => ({
+          ...c,
+          priorEvidence: restorePii(c.priorEvidence, batch.entries),
+          replyEvidence: restorePii(c.replyEvidence, batch.entries),
+        }));
+      }
+      setPendingBaseVersion(project.currentVersion);
+      setPendingReview(review);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not check change.");
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
+  async function handleAccept(conflict: ConflictFinding | null) {
+    if (!project || !pendingReview) return;
+    const latest = project.versions[project.versions.length - 1];
+    try {
+      const updated = await commitVersionToDb(project.id, {
+        baseVersion: pendingBaseVersion ?? project.currentVersion,
+        messages: [
+          ...latest.messages,
+          { id: `m${latest.messages.length + 1}`, text: followUpText.trim() },
+        ],
+        review: pendingReview,
+        brief: {
+          ...latest.brief,
+          summary: conflict
+            ? `${latest.brief.summary} (Updated: ${conflict.explanation})`
+            : latest.brief.summary,
+        },
+        note: conflict
+          ? `Accepted change on ${conflict.decisionId}`
+          : "Logged compatible client reply",
+        approved: true,
+        eventType: "change_accepted",
+        eventDetail: followUpText.trim(),
+      });
+      setProject(updated);
+      clearPending();
+      setFollowUpText("");
+      notify(`Saved new version v${updated.currentVersion}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Stale update blocked.");
+    }
+  }
+
+  async function handleDecline() {
+    if (!project) return;
+    const now = new Date().toISOString();
+    const updated: ProjectRecord = {
+      ...project,
+      updatedAt: now,
+      auditLog: [
+        {
+          id: `ev-${Date.now()}`,
+          timestamp: now,
+          type: "change_declined",
+          version: project.currentVersion,
+          summary: `Declined change; kept v${project.currentVersion} intact.`,
+          detail: followUpText.trim() || undefined,
+        },
+        ...project.auditLog,
+      ],
+    };
+    await saveProject(updated);
+    setProject(updated);
+    clearPending();
+    notify(`Declined change — v${project.currentVersion} unchanged.`);
+  }
+
+  async function handleQuoteSeparately(
+    conflict: ConflictFinding,
+    draftReply: string,
+  ) {
+    if (!project) return;
+    const updated = await recordChangeOrderPure(project, {
+      decisionId: conflict.decisionId,
+      summary: conflict.explanation,
+      priorQuote: conflict.priorEvidence,
+      replyQuote: conflict.replyEvidence,
+      possibleImpacts: conflict.possibleImpacts,
+      status: "proposed",
+      draftReply,
+    });
+    await saveProject(updated);
+    setProject(updated);
+    clearPending();
+    notify(`Saved separate quote — v${project.currentVersion} unchanged.`);
+  }
+
+  async function handleRestore(versionNumber: number) {
+    if (!project) return;
+    const target = project.versions.find((v) => v.version === versionNumber);
+    if (!target) return;
+    try {
+      const updated = await commitVersionToDb(project.id, {
+        baseVersion: project.currentVersion,
+        messages: target.messages,
+        review: target.review,
+        brief: target.brief,
+        note: `Restored v${versionNumber}`,
+        approved: true,
+        eventType: "version_restored",
+      });
+      setProject(updated);
+      notify(`Restored v${versionNumber} as v${updated.currentVersion}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not restore version.");
+    }
+  }
+
+  async function handleSimulateStale() {
+    if (!project) return;
+    const latest = project.versions[project.versions.length - 1];
+    const staleBase = Math.max(0, project.currentVersion - 1);
+    try {
+      await commitNewVersionPure(project, {
+        baseVersion: staleBase === project.currentVersion ? -1 : staleBase,
+        messages: latest.messages,
+        review: latest.review,
+        brief: latest.brief,
+        note: "Simulated stale reply",
+        approved: false,
+        eventType: "stale_reply_blocked",
+      });
+    } catch (err) {
+      if (err instanceof StaleVersionError) {
+        const now = new Date().toISOString();
+        const updated: ProjectRecord = {
+          ...project,
+          auditLog: [
+            {
+              id: `ev-${Date.now()}`,
+              timestamp: now,
+              type: "stale_reply_blocked",
+              version: project.currentVersion,
+              summary: "Blocked stale reply from overwriting current brief.",
+              detail: err.message,
+            },
+            ...project.auditLog,
+          ],
+        };
+        await saveProject(updated);
+        setProject(updated);
+        setError(err.message);
+        notify("Stale reply blocked.");
+      }
+    }
+  }
+
+  if (loading) {
+    return (
+      <AppShell active="changes" projectId={id}>
+        <div className="skeleton h-80 w-full" />
+      </AppShell>
+    );
+  }
+
+  if (!project) {
+    return (
+      <AppShell active="changes">
+        <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] p-10 text-center space-y-3">
+          <h1 className="text-2xl font-semibold">Project not found</h1>
+          <Link href="/projects" className="text-sm text-[var(--accent)] underline">
+            Back to Projects
+          </Link>
+        </div>
+      </AppShell>
+    );
+  }
+
+  return (
+    <AppShell
+      active="changes"
+      projectId={project.id}
+      projectName={project.name}
+      version={project.currentVersion}
+    >
+      <div className="space-y-8">
+        {toast && (
+          <div
+            role="status"
+            className="fixed bottom-6 right-6 z-40 rounded-md border border-[var(--confirmed-bd)] bg-[var(--surface-elevated)] px-4 py-2 text-xs font-medium shadow-md"
+          >
+            {toast}
+          </div>
+        )}
+
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start justify-between gap-3 rounded-lg border border-[var(--conflict-bd)] bg-[var(--conflict-bg)] p-4 text-sm text-[var(--conflict-fg)]"
+          >
+            <span className="flex items-start gap-2 min-w-0">
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span className="break-words">{error}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              className="text-xs underline shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        <div className="border-b border-[var(--border)] pb-5">
+          <h1 className="text-3xl font-semibold text-[var(--accent)]">
+            Changes &amp; Version History
+          </h1>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
+            Compare old and new quotes side by side, preview possible impact, and decide before approved <span className="font-mono">v{project.currentVersion}</span> ever changes.
+          </p>
+        </div>
+
+        <ScopeGuardPanel
+          project={project}
+          scenario={{
+            id: "round1-example",
+            title: ROUND1_EXAMPLE.title,
+            domain: ROUND1_EXAMPLE.domain,
+            tag: "Example",
+            initialRequest: ROUND1_EXAMPLE.initialRequest,
+            compatibleFollowUp: ROUND1_EXAMPLE.replies.join(" "),
+            conflictingFollowUp: ROUND1_EXAMPLE.changeRequest,
+          }}
+          followUpText={followUpText}
+          onChangeFollowUpText={setFollowUpText}
+          selectedDecisionId={selectedDecisionId}
+          onSelectDecisionId={setSelectedDecisionId}
+          analyzing={analyzing}
+          pendingReview={pendingReview}
+          onRunFollowUp={() => void runFollowUpCheck()}
+          onAcceptChange={(c) => void handleAccept(c)}
+          onDeclineChange={() => void handleDecline()}
+          onQuoteSeparately={(c, reply) => void handleQuoteSeparately(c, reply)}
+          onCopyText={(txt, label) =>
+            navigator.clipboard?.writeText(txt).then(
+              () => notify(`${label} copied.`),
+              () => setError(`Could not copy ${label}.`),
+            )
+          }
+        />
+
+        <VersionTimelinePanel
+          project={project}
+          onRestoreVersion={(v) => void handleRestore(v)}
+          onSimulateStaleReply={() => void handleSimulateStale()}
+        />
+      </div>
+    </AppShell>
+  );
+}

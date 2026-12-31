@@ -382,6 +382,36 @@ export async function saveProject(project: ProjectRecord): Promise<void> {
   await db.put("projects", project);
 }
 
+/**
+ * Atomic cross-tab safe commit: re-reads the latest version from IndexedDB
+ * inside a readwrite transaction before committing, blocking stale writes from
+ * another open tab that still holds an older baseVersion in React state.
+ */
+export async function commitVersionToDb(
+  projectId: string,
+  options: Parameters<typeof commitNewVersionPure>[1],
+): Promise<ProjectRecord> {
+  const db = await getDb();
+  const current = await db.get("projects", projectId);
+  if (!current) {
+    throw new Error("Project no longer exists in local storage.");
+  }
+  const updated = await commitNewVersionPure(current, options);
+  const tx = db.transaction("projects", "readwrite");
+  const latest = await tx.store.get(projectId);
+  if (!latest) {
+    tx.abort();
+    throw new Error("Project was deleted in another tab.");
+  }
+  if (latest.currentVersion !== options.baseVersion) {
+    tx.abort();
+    throw new StaleVersionError(options.baseVersion, latest.currentVersion);
+  }
+  await tx.store.put(updated);
+  await tx.done;
+  return updated;
+}
+
 export async function deleteProject(id: string): Promise<void> {
   const db = await getDb();
   await db.delete("projects", id);

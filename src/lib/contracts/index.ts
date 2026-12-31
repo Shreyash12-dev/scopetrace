@@ -130,9 +130,12 @@ export const EnsembleAgreementSchema = z.enum([
 ]);
 export type EnsembleAgreement = z.infer<typeof EnsembleAgreementSchema>;
 
+export * from "./review";
+
 export const ConflictFindingSchema = z.object({
   decisionId: z.string().min(1),
   conflict: z.boolean(),
+  verdict: z.enum(["compatible", "clarify", "conflict"]).optional(),
   severity: z.enum(["none", "low", "medium", "high", "critical"]),
   priorEvidence: z.string(),
   replyEvidence: z.string(),

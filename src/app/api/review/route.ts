@@ -10,22 +10,19 @@ import {
   resolveEnsembleAgreement,
   runRuleConflictCheck,
 } from "@/lib/server/diff";
-import {
-  queryNfrSidecar,
-  queryNliSidecar,
-} from "@/lib/server/ml-client";
 import { checkRateLimit } from "@/lib/server/rate-limit";
 import { computeReadiness, verifyModelOutput } from "@/lib/server/verify";
 
 const MAX_BODY_BYTES = 24_000;
 
 export async function POST(request: Request) {
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  const ip =
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   const rl = checkRateLimit(ip);
   if (!rl.allowed) {
     return NextResponse.json(
       {
-        error: `Rate limit exceeded. Retry in ${rl.retryAfterSec}s.`,
+        error: `Too many requests. Please wait ${rl.retryAfterSec}s and retry.`,
         code: "RATE_LIMITED",
       },
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } },
@@ -42,9 +39,12 @@ export async function POST(request: Request) {
     );
   }
 
-  if (bodyText.length > MAX_BODY_BYTES) {
+  if (Buffer.byteLength(bodyText, "utf8") > MAX_BODY_BYTES) {
     return NextResponse.json(
-      { error: "Request exceeds 24 KB safety limit.", code: "PAYLOAD_TOO_LARGE" },
+      {
+        error: "Request exceeds 24 KB limit. Paste a shorter excerpt.",
+        code: "PAYLOAD_TOO_LARGE",
+      },
       { status: 413 },
     );
   }
@@ -74,63 +74,32 @@ export async function POST(request: Request) {
   const req = parsed.data;
   const t0 = performance.now();
 
-  // Explicit Local-Only Privacy Mode (or clean fallback when GEMINI_API_KEY is unset)
   if (req.engineMode === "local_only" || !isGeminiConfigured()) {
     const localResult = runLocalHeuristicReview(req);
     const warnings = [...(localResult.meta?.warnings ?? [])];
 
-    // If the user asked for hybrid and sidecar is online, enrich with DeBERTa NLI & NFR tags even without Gemini!
-    let sidecarUsed = false;
-    if (req.engineMode === "hybrid" && req.mode === "followup" && localResult.conflicts.length > 0) {
-      const updatedConflicts: ConflictFinding[] = [];
-      for (const cf of localResult.conflicts) {
-        const nli = await queryNliSidecar(cf.priorEvidence, cf.replyEvidence, request.signal);
-        if (nli) {
-          sidecarUsed = true;
-          const fused = resolveEnsembleAgreement("conflict", "unavailable", nli.verdict);
-          updatedConflicts.push({
-            ...cf,
-            conflict: fused.finalConflict,
-            ensemble: {
-              ruleEngine: "conflict",
-              gemini: "unavailable",
-              nliSidecar: nli.verdict,
-              nliScores: {
-                entailment: nli.entailment,
-                neutral: nli.neutral,
-                contradiction: nli.contradiction,
-              },
-              agreement: fused.agreement,
-            },
-          });
-        } else {
-          updatedConflicts.push(cf);
-        }
-      }
-      localResult.conflicts = updatedConflicts;
-    }
-
     if (req.engineMode !== "local_only" && !isGeminiConfigured()) {
       warnings.push(
-        "GEMINI_API_KEY not configured on server — ran transparent local NLP & rule engine instead. Add your key in .env.local for Gemini 3.8 Flash analysis.",
+        "GEMINI_API_KEY is not set in .env.local — ran local rule-based review instead. Your draft is safe.",
       );
     }
 
-    const response = {
-      ...localResult,
-      meta: {
-        ...localResult.meta!,
-        engine: sidecarUsed ? ("hybrid" as const) : ("local_heuristic" as const),
-        sidecarUsed,
-        sidecarStatus: sidecarUsed ? ("online" as const) : ("offline" as const),
-        latencyMs: Math.round(performance.now() - t0),
-        warnings,
+    return NextResponse.json(
+      {
+        ...localResult,
+        meta: {
+          ...localResult.meta!,
+          engine: "local_heuristic" as const,
+          sidecarUsed: false,
+          sidecarStatus: "skipped" as const,
+          latencyMs: Math.round(performance.now() - t0),
+          warnings,
+        },
       },
-    };
-    return NextResponse.json(response, { status: 200 });
+      { status: 200 },
+    );
   }
 
-  // Live Gemini 3.x + Zero-Hallucination Neuro-Symbolic Firewall + Optional DeBERTa NLI Sidecar
   try {
     const isBaseline = req.engineMode === "gemini_baseline";
     const gemini = await callGeminiReview({
@@ -142,39 +111,49 @@ export async function POST(request: Request) {
       signal: request.signal,
     });
 
-    const verified = verifyModelOutput(gemini.raw, req.messages, req.priorDecisions);
+    const verified = verifyModelOutput(
+      gemini.raw,
+      req.messages,
+      req.priorDecisions,
+    );
     const warnings = [...verified.warnings];
-    let sidecarUsed = false;
-    let sidecarStatus: "online" | "offline" | "skipped" = isBaseline ? "skipped" : "offline";
-
-    let finalConflicts: ConflictFinding[] = verified.conflicts;
+    let finalConflicts: ConflictFinding[] = verified.conflicts.map((cf) => {
+      if (gemini.promptVersion.endsWith(":clarify")) {
+        return { ...cf, verdict: "clarify" as const };
+      }
+      if (gemini.promptVersion.endsWith(":compatible")) {
+        return { ...cf, verdict: "compatible" as const };
+      }
+      if (gemini.promptVersion.endsWith(":conflict")) {
+        return { ...cf, verdict: "conflict" as const };
+      }
+      return cf;
+    });
 
     if (!isBaseline && req.mode === "followup" && req.priorDecisions.length > 0) {
-      const ruleConflicts = runRuleConflictCheck(req.priorDecisions, req.messages);
-      const mergedByDecision = new Map<string, ConflictFinding>();
-
+      const ruleConflicts = runRuleConflictCheck(
+        req.priorDecisions,
+        req.messages,
+      );
+      const byDecision = new Map<string, ConflictFinding>();
       for (const gc of verified.conflicts) {
-        mergedByDecision.set(gc.decisionId, gc);
+        byDecision.set(gc.decisionId, gc);
       }
-
       for (const rc of ruleConflicts) {
-        const existing = mergedByDecision.get(rc.decisionId);
+        const existing = byDecision.get(rc.decisionId);
         if (existing) {
           const fused = resolveEnsembleAgreement(
             "conflict",
             existing.conflict ? "conflict" : "compatible",
             "unavailable",
           );
-          mergedByDecision.set(rc.decisionId, {
+          byDecision.set(rc.decisionId, {
             ...existing,
             changedDimensions: Array.from(
               new Set([...existing.changedDimensions, ...rc.changedDimensions]),
             ),
             possibleImpacts: Array.from(
               new Set([...existing.possibleImpacts, ...rc.possibleImpacts]),
-            ),
-            nfrRisks: Array.from(
-              new Set([...(existing.nfrRisks ?? []), ...(rc.nfrRisks ?? [])]),
             ),
             ensemble: {
               ruleEngine: "conflict",
@@ -184,7 +163,7 @@ export async function POST(request: Request) {
             },
           });
         } else {
-          mergedByDecision.set(rc.decisionId, {
+          byDecision.set(rc.decisionId, {
             ...rc,
             ensemble: {
               ruleEngine: "conflict",
@@ -195,55 +174,13 @@ export async function POST(request: Request) {
           });
         }
       }
-
-      // Cross-check each candidate conflict pair via DeBERTa-v3 NLI sidecar in parallel
-      const entries = Array.from(mergedByDecision.values());
-      const enriched = await Promise.all(
-        entries.map(async (cf) => {
-          const nli = await queryNliSidecar(cf.priorEvidence, cf.replyEvidence, request.signal);
-          if (!nli) return cf;
-          sidecarUsed = true;
-          sidecarStatus = "online";
-          const ruleV = cf.ensemble?.ruleEngine ?? "unavailable";
-          const gemV = cf.ensemble?.gemini ?? "unavailable";
-          const fused = resolveEnsembleAgreement(ruleV, gemV, nli.verdict);
-          return {
-            ...cf,
-            conflict: fused.finalConflict,
-            ensemble: {
-              ruleEngine: ruleV,
-              gemini: gemV,
-              nliSidecar: nli.verdict,
-              nliScores: {
-                entailment: nli.entailment,
-                neutral: nli.neutral,
-                contradiction: nli.contradiction,
-              },
-              agreement: fused.agreement,
-            },
-          };
-        }),
-      );
-      finalConflicts = enriched;
+      finalConflicts = Array.from(byDecision.values());
     }
 
-    // Optional NFR classifier enrichment for confirmed findings
-    if (!isBaseline && verified.findings.length > 0) {
-      const sampleText = verified.findings
-        .filter((f) => f.source?.quote)
-        .slice(0, 1)
-        .map((f) => f.source!.quote)
-        .join(" ");
-      if (sampleText) {
-        const nfr = await queryNfrSidecar(sampleText, request.signal);
-        if (nfr) {
-          sidecarUsed = true;
-          sidecarStatus = "online";
-        }
-      }
-    }
-
-    const { readiness, riskLevel } = computeReadiness(verified.findings, finalConflicts);
+    const { readiness, riskLevel } = computeReadiness(
+      verified.findings,
+      finalConflicts,
+    );
 
     const payload = {
       baseVersion: req.baseVersion,
@@ -255,10 +192,10 @@ export async function POST(request: Request) {
       riskLevel,
       draftBriefSummary: gemini.raw.draftBriefSummary,
       meta: {
-        engine: isBaseline ? ("gemini" as const) : ("hybrid" as const),
+        engine: "gemini" as const,
         model: gemini.model,
-        sidecarUsed,
-        sidecarStatus,
+        sidecarUsed: false,
+        sidecarStatus: "skipped" as const,
         latencyMs: Math.round(performance.now() - t0),
         promptVersion: gemini.promptVersion,
         rejectedQuoteCount: verified.rejectedQuoteCount,
@@ -273,7 +210,9 @@ export async function POST(request: Request) {
     return NextResponse.json(checked, { status: 200 });
   } catch (err) {
     const message =
-      err instanceof Error ? err.message : "Unexpected review service error.";
+      err instanceof Error
+        ? err.message
+        : "Review service failed unexpectedly.";
     return NextResponse.json(
       {
         error: message,
