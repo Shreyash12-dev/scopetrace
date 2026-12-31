@@ -147,9 +147,9 @@ main h1{font-size:clamp(2rem,4vw,3rem);letter-spacing:-.04em;line-height:1.08}
 .trace-paper strong{font:600 6.6cqw var(--font-newsreader),serif;letter-spacing:-.04em;display:block;margin-bottom:.5em}
 .trace-paper>div{padding:.62em 0;border-top:1px solid #d5d9cc;font-size:3.1cqw}
 .trace-note,.trace-flag{position:absolute;border-radius:.75em;box-shadow:0 4px #a3906e,0 16px 30px #00130e52;color:#183e35}
-.trace-note{background:#ffbc92;width:45%;padding:4%;left:52%;top:64%;transform:translateZ(68px) rotate(-13deg);font:600 4.2cqw/1.1 var(--font-newsreader),serif}
+.trace-note{background:#ffbc92;width:45%;padding:4%;left:54%;top:72%;transform:translateZ(68px) rotate(-13deg);font:600 4.2cqw/1.1 var(--font-newsreader),serif}
 .trace-note small{margin-bottom:.8em}
-.trace-flag{background:#d3ffa5;padding:2.7% 4%;left:4%;top:88%;transform:translateZ(75px) rotate(-8deg);font-weight:600;font-size:2.9cqw}
+.trace-flag{background:#d3ffa5;padding:2.7% 4%;left:4%;top:86%;transform:translateZ(75px) rotate(-8deg);font-weight:600;font-size:2.9cqw}
 #walkthrough{scroll-margin-top:64px}
 @media(max-width:820px){
 .trace-wrap{grid-template-columns:1fr;padding:48px 22px 62px;gap:32px}
