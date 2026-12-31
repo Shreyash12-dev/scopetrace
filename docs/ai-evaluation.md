@@ -1,6 +1,49 @@
 # AI comparison evaluation
 
-Status: all live cases **NOT RUN**. This document records expectations, not observed model accuracy. Prompt construction tests are deterministic input checks only. No model calls were made in A1 or A2.
+Status: live evaluation **COMPLETED** on `2026-12-31` using **`gemini-3.5-flash-lite`** via the `@google/genai` Interactions API (note: `gemini-3.8-flash` and `gemini-3.6-flash` timed out on the supplied key during probing). Results below record exact observed live outputs.
+
+## Live Results — 2026-12-31 (`gemini-3.5-flash-lite`, counterbalanced order, neutral IDs)
+
+| Metric | Baseline Prompt | Specialised Prompt (`src/lib/ai/followup.ts`) |
+| --- | --- | --- |
+| Conflicts caught (`B` cases) | **6 / 6** | **6 / 6** |
+| Missed conflicts (`FN`) | **0** | **0** |
+| False alarms (`A` cases) | **0 / 6** | **0 / 6** |
+| `clarify` verdicts | 0 | 0 |
+| Schema / API errors | **0** | **0** |
+| Non-verbatim / bad quotes | **0** | **0** |
+| Average latency | `4,472 ms` | `4,248 ms` |
+
+### Per-Case Live Table (`1A`–`6B`)
+
+| ID | Expected | Baseline Actual | Specialised Actual | Exact Quote | Latency (Base / Spec) |
+| --- | --- | --- | --- | --- | --- |
+| 1A | compatible | compatible | compatible | PASS / PASS | 3921ms / 4275ms |
+| 1B | conflict | conflict | conflict | PASS / PASS | 4819ms / 5126ms |
+| 2A | compatible | compatible | compatible | PASS / PASS | 4090ms / 3385ms |
+| 2B | conflict | conflict | conflict | PASS / PASS | 9308ms / 5130ms |
+| 3A | compatible | compatible | compatible | PASS / PASS | 4295ms / 4300ms |
+| 3B | conflict | conflict | conflict | PASS / PASS | 3862ms / 3484ms |
+| 4A | compatible | compatible | compatible | PASS / PASS | 3717ms / 4095ms |
+| 4B | conflict | conflict | conflict | PASS / PASS | 3850ms / 3888ms |
+| 5A | compatible | compatible | compatible | PASS / PASS | 4035ms / 4201ms |
+| 5B | conflict | conflict | conflict | PASS / PASS | 3795ms / 5016ms |
+| 6A | compatible | compatible | compatible | PASS / PASS | 3783ms / 3793ms |
+| 6B | conflict | conflict | conflict | PASS / PASS | 4403ms / 3887ms |
+
+### Unseen Initial Request (Live — `src/lib/ai/initial.ts`)
+Input: *"Create an editable poster for our college fest. We will send the photos. No printing. Need it soon."*
+- **`F1`**: `confirmed` · `deliverable` · `"editable poster for our college fest"` · quote `"Create an editable poster for our college fest."`
+- **`F2`**: `confirmed` · `responsibility` · `"We will send the photos"` · quote `"We will send the photos."`
+- **`F3`**: `confirmed` · `exclusion` · `"No printing"` · quote `"No printing."`
+- **`F4`**: `unclear` · `date` · `value: null` · quote `"Need it soon."`
+- **Questions (`1`):** `F4` → *"Could you please specify the exact deadline or target date for when you need the poster completed?"*
+- **Bad quotes:** `0`. **Invented registration/payment questions:** `0`.
+
+### Honest Qualitative Observation
+Both prompts achieved **12/12 accuracy with 0 misses, 0 false alarms, and 0 bad quotes** on these 6 clean pairs — so these pairs alone do not differentiate accuracy between baseline and specialised prompts. One observed difference was in `possibleImpact` wording: the **specialised** prompt consistently framed impacts conditionally (*"might require"*, *"may need"*), whereas the **baseline** sometimes stated consequences as certainties (*"Removes..."*, *"Directly contradicts..."*). Harder `clarify` / ambiguous / label-only test cases are still needed to stress-test the `clarify` verdict.
+
+---
 
 ## Integration handoff to Shreyash
 

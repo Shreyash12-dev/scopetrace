@@ -122,7 +122,7 @@ const FOLLOWUP_CANDIDATE_JSON_SCHEMA = {
 
 export function resolveModelName(variant: "accurate" | "fast"): string {
   if (variant === "fast") return "gemini-3.5-flash-lite";
-  return process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
+  return process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
 }
 
 export function isGeminiConfigured(): boolean {
