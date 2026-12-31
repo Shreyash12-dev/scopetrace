@@ -20,7 +20,7 @@ ScopeTrace turns a pasted client project request into an editable brief backed b
 - **Frontend:** Next.js `16.5.3` (App Router, Turbopack), React `19.3.1`, TypeScript `5`, Tailwind CSS `4.3.3`, `lucide-react`, `Newsreader` (serif headings) + `Inter` (sans body) + `Geist Mono` (verbatim quotes).
 - **3D Landing Only (`/`):** `three` + `@react-three/fiber` loaded via `next/dynamic(..., { ssr: false })` with locally generated procedural `128×128` paper grain and message canvas textures (zero external image downloads). Verified absent from `/projects/**` bundles.
 - **API & Validation:** `POST /api/review` and `GET /api/health` with `zod ^4.6.7`, 24 KB UTF-8 body cap (`413`), sliding-window rate limiter (`30 req/min`, `429`), security headers (`nosniff`, `no-referrer`, `DENY`), and server-only `GEMINI_API_KEY`.
-- **AI & Prompt Layer:** Google Gemini Interactions API (`@google/genai ^3.12.0`, server-side only) using Shikha's hardened `src/lib/ai/{index,initial,followup}.ts` (`system_instruction` separated from JSON-serialized `contents`) + runtime verification in `src/lib/server/verify.ts` + deterministic local fallback when `GEMINI_API_KEY` is absent.
+- **AI & Prompt Layer:** Google Gemini Interactions API (`@google/genai ^3.12.0`, server-side only, default `gemini-3.5-flash-lite`) using Shikha's hardened `src/lib/ai/{index,initial,followup}.ts` (`system_instruction` separated from JSON-serialized `contents`) + runtime verification in `src/lib/server/verify.ts` + deterministic local fallback when `GEMINI_API_KEY` is absent.
 - **Storage:** Client-side IndexedDB via `idb ^8.0.4` (no server database required).
 
 ## AI Tools, Libraries & Disclosures
@@ -39,18 +39,19 @@ Open `http://localhost:3000`. Works in local rule fallback mode without an API k
 ## Real Test Results (Executed Locally on `feat/scopetrace-5page`)
 | Check | Real Result |
 | --- | --- |
-| `vitest run` (5 files) | **64 / 64 passed, 0 skipped, 0 failed** (1.43s) — includes Shikha's `initial.test.ts` (28), `followup.test.ts` (16), `scopetrace.test.ts` (9, incl. 12-case `scope-pairs.json`), `edge-cases.test.ts` (9, incl. empty, >12 KB, mixed Hindi/English/emoji, prompt injection, invalid AI output, 12/12 manual edits preserved, stale lock), `examples.test.ts` (2). |
+| `vitest run` (5 files) | **64 / 64 passed, 0 skipped, 0 failed** (1.43s) — includes Shikha's `initial.test.ts` (28), `followup.test.ts` (16), `scopetrace.test.ts` (9, incl. 12-case `scope-pairs.json`), `edge-cases.test.ts` (9), `examples.test.ts` (2). |
 | `next typegen && tsc --noEmit` | **Exit 0** (0 errors) |
 | `eslint .` | **Exit 0** (0 errors, 0 warnings) |
-| `next build` (Next.js `16.5.3`) | **Exit 0** (compiled in 1.24s; exact 5 routes + `/api/health`, `/api/review`) |
-| Playwright E2E (`tests/e2e/scopetrace.spec.ts`) | **12 / 12 passed** across **Chrome, Edge, Mobile Chrome (Pixel 5), and WebKit** (34.1s) — covers landing skip link, reduced motion, Confirmed/Unclear/Missing rooms, scene jumping, zero overflow, 3D bundle isolation, edit/reload persistence, **two open tabs stale overwrite block**, questions → changes flow, stale reply lock, project deletion, and API 502 draft preservation. |
-| HTTP load & security test (`next start`, 2 waves × 20 concurrent) | **40 requests:** `30` × `200 OK`, `10` × `429 Rate Limited`, `0` other errors; latency `p50=188ms`, `p95=329ms`, `max=333ms`. Oversized UTF-8 Hindi body (30 KB) → `413`. Headers verified: `nosniff`, `no-referrer`, `DENY`. |
-| Git history secret scan | **0** `.env` files, **0** `node_modules/`, **0** real API keys in tracked files or history (only fake test string `AIzaSyFakeKey12345678901234567` in `tests/unit/scopetrace.test.ts` and the redaction regex in `src/lib/nlp/privacy.ts`). |
+| `next build` (Next.js `16.5.3`) | **Exit 0** (compiled in 1.38s; exact 5 routes + `/api/health`, `/api/review`) |
+| **Live Gemini evaluation (`gemini-3.5-flash-lite`, [docs/ai-evaluation.md](docs/ai-evaluation.md))** | **Baseline:** `6/6` conflicts, `0/6` false alarms, `0` bad quotes (`4,472ms` avg). **Specialised (`followup.ts`):** `6/6` conflicts, `0/6` false alarms, `0` bad quotes (`4,248ms` avg, consistently conditional `possibleImpact`). **Unseen poster initial request (`initial.ts`):** `4` findings, `1` deadline question, `0` bad quotes, `0` invented tasks. |
+| **Playwright E2E + 12-edit integrity + a11y (`tests/e2e/`)** | **25 / 25 passed** (1.5m) across **Chrome, Edge, Mobile Chrome (Pixel 5), Firefox 162.0.1, and WebKit** — includes **12 consecutive manual edits surviving reload + stale overwrite block**, keyboard `Tab` focus ring, `html[lang]`, single `h1`, labeled inputs, named buttons, zero horizontal overflow, 3D bundle isolation, two-open-tabs stale lock, live Gemini `/questions` → `/changes` flow, and API 502 draft preservation. |
+| **HTTP load & security test** (`next start`, `engineMode: "local_only"` fallback — **not** live Gemini) | **40 requests:** `30` × `200 OK`, `10` × `429 Rate Limited`, `0` other errors; `p50=188ms`, `p95=329ms`, `max=333ms`. Oversized UTF-8 Hindi body (30 KB) → `413`. Headers: `nosniff`, `no-referrer`, `DENY`. |
+| **Git history secret scan** | **0** `.env` files, **0** `node_modules/`, **0** real API keys in any tracked file or commit (`.env.local` is strictly gitignored). |
 
 ## Honest Limitations & Not Yet Tested
-- **Firefox (`firefox-1555` binary mismatch):** Timed out finding `Skip to app` during Playwright run; needs a matching current Playwright Firefox binary (`npx playwright install firefox`) to verify reliably.
-- **Live Gemini API accuracy & plain-prompt comparison (`docs/ai-evaluation.md`):** **NOT RUN** — waiting for `GEMINI_API_KEY` in `.env.local` (all 12 live cases remain marked `NOT RUN`).
-- **Real 4-freelancer usability pilot, native macOS Safari, low-end physical phone 3D FPS, and live Vercel URL:** Not yet run / `To be confirmed`.
+- **`gemini-3.8-flash` / `gemini-3.6-flash` timed out** on the supplied key during probing; server default is now **`gemini-3.5-flash-lite`**.
+- **6 clean pairs don't differentiate Baseline vs. Specialised accuracy** (both scored `12/12`); harder ambiguous/label-only cases are still needed to stress-test the `clarify` verdict.
+- **Load test used `engineMode: "local_only"`** (deterministic local fallback), not live Gemini quota throughput.
+- **Real 4-freelancer usability pilot, native macOS Safari, physical low-end phone 3D FPS, and live Vercel deployment check:** Not yet run / `To be confirmed`.
 - **3D landing bundle size:** Isolated strictly to `/`, dynamic chunk is ~914 KB uncompressed (`three` + `@react-three/fiber`); benchmark on low-end phones before final submission.
 - **Single-instance rate limiter:** In-memory sliding window resets across serverless cold starts/regions.
-- **Follow-up decision selection:** Compares one selected approved decision per call (selectable via dropdown on `/questions` and `/changes`).
