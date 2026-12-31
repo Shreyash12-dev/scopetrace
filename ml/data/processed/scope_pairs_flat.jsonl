@@ -1,0 +1,12 @@
+{"id": "1A", "domain": "Workshop registration", "premise": "Staff approve each place.", "hypothesis": "Confirm the place only after staff approve it.", "label": "entailment", "conflict": false}
+{"id": "1B", "domain": "Workshop registration", "premise": "Staff approve each place.", "hypothesis": "Confirm the place immediately when the form is submitted.", "label": "contradiction", "conflict": true}
+{"id": "2A", "domain": "Sales dashboard", "premise": "Staff upload a CSV every Friday.", "hypothesis": "Keep the Friday file upload.", "label": "entailment", "conflict": false}
+{"id": "2B", "domain": "Sales dashboard", "premise": "Staff upload a CSV every Friday.", "hypothesis": "Replace the Friday file upload with a live connection to our sales system.", "label": "contradiction", "conflict": true}
+{"id": "3A", "domain": "Design handover", "premise": "Deliver only a print-ready PDF.", "hypothesis": "Send only the print-ready PDF.", "label": "entailment", "conflict": false}
+{"id": "3B", "domain": "Design handover", "premise": "Deliver only a print-ready PDF.", "hypothesis": "Send the editable design file as well as the print-ready PDF.", "label": "contradiction", "conflict": true}
+{"id": "4A", "domain": "Course enrolment", "premise": "Do not take online payments.", "hypothesis": "Continue collecting fees in person only.", "label": "entailment", "conflict": false}
+{"id": "4B", "domain": "Course enrolment", "premise": "Do not take online payments.", "hypothesis": "Take the fee online at enrolment instead.", "label": "contradiction", "conflict": true}
+{"id": "5A", "domain": "Volunteer portal", "premise": "Only coordinators may view these reports.", "hypothesis": "Keep the reports visible only to coordinators.", "label": "entailment", "conflict": false}
+{"id": "5B", "domain": "Volunteer portal", "premise": "Only coordinators may view these reports.", "hypothesis": "Let every volunteer view these reports.", "label": "contradiction", "conflict": true}
+{"id": "6A", "domain": "Appointment reminders", "premise": "Send one SMS 24 hours before each visit.", "hypothesis": "Keep the single SMS 24 hours before the visit.", "label": "entailment", "conflict": false}
+{"id": "6B", "domain": "Appointment reminders", "premise": "Send one SMS 24 hours before each visit.", "hypothesis": "Replace the 24-hour reminder with a single SMS one hour before the visit.", "label": "contradiction", "conflict": true}

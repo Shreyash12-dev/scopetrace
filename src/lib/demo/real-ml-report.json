@@ -1,0 +1,125 @@
+{
+  "generatedAt": "2026-12-31T02:34:10Z",
+  "cvStrategy": "5-Fold Stratified Cross-Validation (deduplicated)",
+  "corpora": {
+    "promiseDedupRows": 1008,
+    "promiseClassCounts": {
+      "functional": 450,
+      "security": 137,
+      "usability": 92,
+      "operational": 81,
+      "performance": 71,
+      "look_and_feel": 51,
+      "availability": 32,
+      "maintainability": 27,
+      "scalability": 22,
+      "fault_tolerance": 18,
+      "legal": 15,
+      "portability": 12
+    },
+    "secreqDedupRows": 444,
+    "secreqSecurityCount": 177
+  },
+  "tasks": {
+    "frVsNfr": {
+      "title": "FR vs. NFR Classification (PROMISE_exp + tera-PROMISE)",
+      "models": [
+        {
+          "model": "TF-IDF + LogisticRegression",
+          "samples": 1008,
+          "positives": 558,
+          "negatives": 450,
+          "precision": 0.8868,
+          "recall": 0.9122,
+          "macroF1": 0.8852,
+          "binaryF1": 0.8993,
+          "rocAuc": 0.9562,
+          "prAuc": 0.9608,
+          "accuracy": 0.8869,
+          "tp": 509,
+          "tn": 385,
+          "fp": 65,
+          "fn": 49,
+          "cvTimeMs": 2725
+        },
+        {
+          "model": "TF-IDF + Calibrated LinearSVC",
+          "samples": 1008,
+          "positives": 558,
+          "negatives": 450,
+          "precision": 0.9178,
+          "recall": 0.8799,
+          "macroF1": 0.8891,
+          "binaryF1": 0.8984,
+          "rocAuc": 0.9587,
+          "prAuc": 0.9639,
+          "accuracy": 0.8899,
+          "tp": 491,
+          "tn": 406,
+          "fp": 44,
+          "fn": 67,
+          "cvTimeMs": 1491
+        }
+      ]
+    },
+    "multiclassNfr": {
+      "title": "Multi-Class NFR Risk Tagging (8 classes, \u226525 samples)",
+      "model": "TF-IDF (1-2 gram) + Balanced LogisticRegression",
+      "samples": 941,
+      "classes": [
+        "availability",
+        "functional",
+        "look_and_feel",
+        "maintainability",
+        "operational",
+        "performance",
+        "security",
+        "usability"
+      ],
+      "macroF1": 0.7622,
+      "weightedF1": 0.8237,
+      "accuracy": 0.8236
+    },
+    "securityRisk": {
+      "title": "Industrial Security Risk Detection (SecReq: GPS + CPN + ePurse)",
+      "models": [
+        {
+          "model": "TF-IDF + LogisticRegression",
+          "samples": 444,
+          "positives": 177,
+          "negatives": 267,
+          "precision": 0.768,
+          "recall": 0.8418,
+          "macroF1": 0.831,
+          "binaryF1": 0.8032,
+          "rocAuc": 0.9351,
+          "prAuc": 0.9041,
+          "accuracy": 0.8356,
+          "tp": 149,
+          "tn": 222,
+          "fp": 45,
+          "fn": 28,
+          "cvTimeMs": 676
+        },
+        {
+          "model": "TF-IDF + Calibrated LinearSVC",
+          "samples": 444,
+          "positives": 177,
+          "negatives": 267,
+          "precision": 0.7853,
+          "recall": 0.8475,
+          "macroF1": 0.8422,
+          "binaryF1": 0.8152,
+          "rocAuc": 0.9317,
+          "prAuc": 0.8979,
+          "accuracy": 0.8468,
+          "tp": 150,
+          "tn": 226,
+          "fp": 41,
+          "fn": 27,
+          "cvTimeMs": 973
+        }
+      ]
+    }
+  }
+}
