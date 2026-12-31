@@ -6,7 +6,24 @@ Status: all live cases **NOT RUN**. This document records expectations, not obse
 
 Named export: `buildReviewPrompt(request: ReviewRequest): {systemInstruction: string, contents: string}` from `src/lib/ai/index.ts`. It dispatches initial requests to the unchanged A1 builder and follow-up requests to `buildFollowupPrompt` in `src/lib/ai/followup.ts`. Each call is pure and returns provider inputs, never a model result or HTTP response. The follow-up data labels are `sourceMessage`, `reply`, and `approvedFinding`; version and evaluation metadata are excluded.
 
-The shared `src/lib/contracts/review.ts` is absent in this checkout. Input types are provisional structural types derived from the builders; replace them with the shared `ReviewRequest` import after checking compatibility. Do not infer shared-schema compliance from these tests. The existing A1 shared-schema tests remain gated on that module. Dependencies and local Next.js guides are also absent; required npm checks must be rerun in a prepared checkout.
+The shared `src/lib/contracts/review.ts` is absent in this checkout. Input types are provisional structural types derived from the builders; replace them with the shared `ReviewRequest` import after checking compatibility. Do not infer shared-schema compliance from these tests. The existing A1 shared-schema tests remain gated on that module. Dependencies are now installed from the unchanged lockfile, and the local Next.js testing and TypeScript guides were reviewed.
+
+## Local verification - 2026-12-31
+
+Checked branch `m2/extraction`, base commit `3613cc6`, with the working-tree test repair and evaluation-document updates. The recorded remote branch points to that base commit; these latest edits have not been committed or pushed. Tests ran on a temporary Node.js 26.15.1 runtime; the system default remains Node.js 22.23.2. Use Node 26 for future checks.
+
+| Check | Observed result |
+| --- | --- |
+| Locked dependency installation (`npm ci`) | PASS; 442 packages installed, no dependency or lockfile edits. |
+| `npm run lint` | PASS after the test repair. |
+| `npm run typecheck` | PASS after repairing two TS2352 errors in the metadata-filtering test. Enriched objects now retain structural type checking without tuple assertions. |
+| `npm run test:unit` | 3 files passed; 30 tests passed, 16 skipped, 0 failed (46 total). Of the passing tests, 28 cover AI prompt construction/fictional evidence and 2 cover checked-in examples. All 16 skipped cases require the absent shared initial candidate schema. |
+| `npm run build` | PASS; the first restricted run could not fetch Google Fonts, then the network-enabled run compiled, type-checked and generated static pages successfully. |
+| `git diff --check` | PASS. |
+
+Manual source review: initial instructions keep exclusions separate, vague dates unresolved and exact quotes intact. Follow-up instructions distinguish restatement, ambiguous label changes and direct replacements; both modes dispatch through `buildReviewPrompt`. This is a review of instructions, not measured model behaviour.
+
+Remaining completion gates: integrate the shared `ReviewRequest` type; run the 16 initial schema checks and add/run follow-up candidate and HTTP-boundary validation against the actual shared contract; confirm the backend uses the real builder and validates quotes and IDs; complete the live evaluation below and the unseen poster check; verify manual edit survival on the integrated app; complete PR review, merge and a shared-site check. This checkout has no review API, Gemini provider integration or browser test suite, so end-to-end and live model checks are **NOT RUN**. No credentials or live model calls were used.
 
 ## Baseline system instruction
 
@@ -47,5 +64,12 @@ For initial extraction, also check every fixture's `initialTaskChecks` and `init
 4. Validate candidates against the shared candidate schema, then separately verify selected decision ID, exact contiguous reply quote, reply message ID and semantic verdict. Check changed fields, proposed replacement, useful client question and editable suggested reply. Reject guaranteed impacts, invented obligations and changes to unrelated decisions. Keep both candidate and HTTP validation distinct; the server alone supplies response metadata and conflict proposal IDs.
 5. Review outputs blind to prompt arm before comparing with expected outcomes. Report per-case raw results, schema failures, quote failures, verdict counts and deviations. Fill the actual-result cells only with observed results or links to recorded artifacts. Record model settings and run date alongside them. Do not label unrun cases as passed.
 6. Add a separately reported, balanced set of new fictional edge cases for uncertain suggestions, unrelated requests and label-only changes, since the six checked-in pairs test only compatible versus conflict. Keep those cases out of prompt construction and report the original 12 separately. Verify non-mutation directly; a generated promise is not evidence that storage remains unchanged.
+7. On the integrated review screen, start each case from a fresh initial request. Record a missed selected decision instead of substituting a fabricated extraction. Test A and B independently from the same approved state. For each case and prompt arm record commit, model, settings, expected/actual verdict, explicit tasks found/expected, invented tasks, manual edit survival and notes. Targets are 6/6 B conflicts, no more than 1/6 A false alarms, at least 90% explicit task coverage and zero invented tasks. Report actual denominators and clarify verdicts separately; do not count unavailable cases as passes.
+
+## Unseen initial request (live check pending)
+
+Use a fresh initial request: "Create an editable poster for our college fest. We will send the photos. No printing. Need it soon."
+
+Check that the editable poster is a deliverable, supplying photos remains the client's responsibility, printing is excluded, and "soon" has exact evidence with a null value and a deadline question. Flag invented registration or payment questions. Verify manual edits survive the integrated review flow. Actual result: **NOT RUN**; this requires the model-backed application and is not established by prompt construction tests.
 
 Live results: baseline 0/12 run; specialised 0/12 run. All 12 cases remain **NOT RUN**; actual-result fields are intentionally blank.

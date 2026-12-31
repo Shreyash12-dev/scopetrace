@@ -49,19 +49,22 @@ describe("follow-up prompt construction (no live model accuracy claims)", () => 
 
   test("excludes version, fixture labels, answers and extraneous nested metadata", () => {
     const input = request();
-    const enriched = {
+    const original = { ...input.messages[0], expected: "ORIGINAL_ANSWER" };
+    const reply = { ...input.messages[1], fixtureLabel: "REPLY_LABEL" };
+    const approvedFinding = {
+      ...input.priorDecisions[0],
+      previousSource: "SERVER_SENTINEL",
+      source: { ...input.priorDecisions[0].source, expected: "SOURCE_ANSWER" },
+    };
+    const enriched: FollowupRequest & {
+      fixtureLabel: string;
+      expected: { verdict: string };
+    } = {
       ...input,
       fixtureLabel: "LABEL_SENTINEL",
       expected: { verdict: "ANSWER_SENTINEL" },
-      messages: [
-        { ...input.messages[0], expected: "ORIGINAL_ANSWER" },
-        { ...input.messages[1], fixtureLabel: "REPLY_LABEL" },
-      ] as FollowupRequest["messages"],
-      priorDecisions: [{
-        ...input.priorDecisions[0],
-        previousSource: "SERVER_SENTINEL",
-        source: { ...input.priorDecisions[0].source, expected: "SOURCE_ANSWER" },
-      }] as FollowupRequest["priorDecisions"],
+      messages: [original, reply],
+      priorDecisions: [approvedFinding],
     };
     expect(buildFollowupPrompt(enriched)).toStrictEqual(buildFollowupPrompt(input));
     expect(JSON.parse(buildFollowupPrompt(enriched).contents)).not.toHaveProperty("baseVersion");
