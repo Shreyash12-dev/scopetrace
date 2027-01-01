@@ -1,0 +1,22 @@
+name: Keep Render alive
+on:
+  schedule:
+    # Render free-tier web services sleep after 15 minutes of inactivity.
+    # Pinging /api/health uses zero Gemini quota and keeps the instance warm.
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping ScopeTrace health endpoint
+        run: |
+          curl -fsSL \
+            --max-time 45 \
+            --retry 2 \
+            --retry-delay 5 \
+            --retry-all-errors \
+            https://scopetrace.onrender.com/api/health
+          echo ""
