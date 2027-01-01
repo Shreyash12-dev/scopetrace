@@ -8,6 +8,7 @@ import React, { Suspense, use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { ScopeGuardPanel } from "@/components/changes/ScopeGuardPanel";
 import { VersionTimelinePanel } from "@/components/history/VersionTimelinePanel";
 import type {
@@ -23,7 +24,6 @@ import {
   getProject,
   recordChangeOrderPure,
   updateProjectAtVersion,
-  appendProjectEvent,
   buildEditableBriefFromReview,
   StaleVersionError,
 } from "@/lib/storage/db";
@@ -66,6 +66,7 @@ function ProjectChangesInner({
   const [scanSummary, setScanSummary] = useState<{ checked: number; total: number } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [offerLocalRetry, setOfferLocalRetry] = useState<"single" | "all" | null>(null);
   const scanAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => { scanAbortRef.current?.abort(); }, []);
@@ -132,6 +133,7 @@ function ProjectChangesInner({
     targetDecisionId: string | null,
     reply: string,
     signal: AbortSignal,
+    forceLocalOnly = false,
   ): Promise<ReviewResponse> {
     const latest = current.versions[current.versions.length - 1];
     const extracted = extractPriorDecisions(latest);
@@ -171,13 +173,28 @@ function ProjectChangesInner({
               timing: timing || null, condition: condition || null },
           };
         }),
-        engineMode: current.localOnly ? "local_only" : "hybrid",
+        engineMode: forceLocalOnly || current.localOnly ? "local_only" : "hybrid",
         modelVariant: "accurate",
         piiRedactedCount: batch.entries.length,
       }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data?.error ?? "Follow-up check failed.");
+    if (!res.ok) {
+      const retryAfter = res.headers.get("retry-after");
+      const canFallback = !forceLocalOnly && !current.localOnly && [429, 502, 503, 504].includes(res.status);
+      const baseMsg =
+        (typeof data?.error === "string" ? data.error : data?.error?.message) ??
+        "Follow-up check failed.";
+      const waitHint =
+        res.status === 429 && retryAfter
+          ? ` Wait ~${retryAfter}s for Gemini, or retry with local rules now.`
+          : canFallback
+            ? " You can retry with local rules now."
+            : "";
+      const err = new Error(baseMsg + waitHint) as Error & { canFallback?: boolean };
+      err.canFallback = canFallback;
+      throw err;
+    }
     const review = data as ReviewResponse;
     if (batch.entries.length > 0) {
       review.findings = review.findings.map((f) => ({
@@ -194,25 +211,28 @@ function ProjectChangesInner({
     return review;
   }
 
-  async function runFollowUpCheck() {
+  async function runFollowUpCheck(forceLocalOnly = false) {
     if (!project || !followUpText.trim()) return;
     clearPending();
     const controller = new AbortController();
     scanAbortRef.current = controller;
     setAnalyzing(true);
     setError(null);
+    setOfferLocalRetry(null);
     try {
       const review = await requestDecisionCheck(
         project,
         selectedDecisionId || null,
         followUpText.trim(),
         controller.signal,
+        forceLocalOnly,
       );
       if (controller.signal.aborted) return;
       setPendingBaseVersion(project.currentVersion);
       setPendingReview(review);
     } catch (err) {
       if (controller.signal.aborted) return;
+      if ((err as { canFallback?: boolean })?.canFallback) setOfferLocalRetry("single");
       setError(err instanceof Error ? err.message : "Could not check change.");
     } finally {
       if (scanAbortRef.current === controller) scanAbortRef.current = null;
@@ -220,12 +240,12 @@ function ProjectChangesInner({
     }
   }
 
-  async function runAllDecisionsCheck() {
+  async function runAllDecisionsCheck(forceLocalOnly = false) {
     if (!project || !followUpText.trim()) return;
     const latest = project.versions[project.versions.length - 1];
     const decisions = extractPriorDecisions(latest);
     if (decisions.length <= 1) {
-      await runFollowUpCheck();
+      await runFollowUpCheck(forceLocalOnly);
       return;
     }
     clearPending();
@@ -233,6 +253,7 @@ function ProjectChangesInner({
     scanAbortRef.current = controller;
     setAnalyzing(true);
     setError(null);
+    setOfferLocalRetry(null);
     setScanProgress({ done: 0, total: decisions.length });
 
     const reply = followUpText.trim();
@@ -243,7 +264,13 @@ function ProjectChangesInner({
     try {
       for (const decision of decisions) {
         if (controller.signal.aborted) return;
-        const review = await requestDecisionCheck(project, decision.id, reply, controller.signal);
+        const review = await requestDecisionCheck(
+          project,
+          decision.id,
+          reply,
+          controller.signal,
+          forceLocalOnly,
+        );
         if (controller.signal.aborted) return;
         if (!baseReview) baseReview = review;
         for (const c of review.conflicts) {
@@ -267,6 +294,7 @@ function ProjectChangesInner({
       }
     } catch (err) {
       if (controller.signal.aborted) return;
+      if ((err as { canFallback?: boolean })?.canFallback) setOfferLocalRetry("all");
       const reason = err instanceof Error ? err.message : "Could not finish scanning all decisions.";
       setError(
         checked > 0
@@ -495,19 +523,35 @@ function ProjectChangesInner({
         {error && (
           <div
             role="alert"
-            className="flex items-start justify-between gap-3 rounded-lg border border-[var(--conflict-bd)] bg-[var(--conflict-bg)] p-4 text-sm text-[var(--conflict-fg)]"
+            className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-[var(--conflict-bd)] bg-[var(--conflict-bg)] p-4 text-sm text-[var(--conflict-fg)]"
           >
-            <span className="flex items-start gap-2 min-w-0">
+            <span className="flex items-start gap-2 min-w-0 flex-1">
               <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
               <span className="break-words">{error}</span>
             </span>
-            <button
-              type="button"
-              onClick={() => setError(null)}
-              className="text-xs underline shrink-0"
-            >
-              Dismiss
-            </button>
+            <div className="flex items-center gap-3 shrink-0">
+              {offerLocalRetry && followUpText.trim() && (
+                <button
+                  type="button"
+                  disabled={analyzing}
+                  onClick={() =>
+                    offerLocalRetry === "all"
+                      ? void runAllDecisionsCheck(true)
+                      : void runFollowUpCheck(true)
+                  }
+                  className="rounded-md border border-[var(--conflict-bd)] bg-[var(--surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] disabled:opacity-50"
+                >
+                  Retry with local rules
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => { setError(null); setOfferLocalRetry(null); }}
+                className="text-xs underline shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
 
@@ -520,51 +564,55 @@ function ProjectChangesInner({
           </p>
         </div>
 
-        <ScopeGuardPanel
-          project={project}
-          scenario={{
-            id: "round1-example",
-            title: ROUND1_EXAMPLE.title,
-            domain: ROUND1_EXAMPLE.domain,
-            tag: "Example",
-            initialRequest: ROUND1_EXAMPLE.initialRequest,
-            compatibleFollowUp: ROUND1_EXAMPLE.replies.join(" "),
-            conflictingFollowUp: ROUND1_EXAMPLE.changeRequest,
-          }}
-          followUpText={followUpText}
-          onChangeFollowUpText={(text) => {
-            if (analyzing) return;
-            clearPending();
-            setFollowUpText(text);
-          }}
-          selectedDecisionId={selectedDecisionId}
-          onSelectDecisionId={(decision) => {
-            if (analyzing) return;
-            clearPending();
-            setSelectedDecisionId(decision);
-          }}
-          analyzing={analyzing}
-          scanProgress={scanProgress}
-          scanSummary={scanSummary}
-          pendingReview={pendingReview}
-          onRunFollowUp={() => void runFollowUpCheck()}
-          onRunAllDecisions={() => void runAllDecisionsCheck()}
-          onAcceptChange={(c) => void handleAccept(c)}
-          onDeclineChange={() => void handleDecline()}
-          onQuoteSeparately={(c, reply) => void handleQuoteSeparately(c, reply)}
-          onCopyText={(txt, label) =>
-            navigator.clipboard?.writeText(txt).then(
-              () => notify(`${label} copied.`),
-              () => setError(`Could not copy ${label}.`),
-            )
-          }
-        />
+        <ErrorBoundary label="Change check">
+          <ScopeGuardPanel
+            project={project}
+            scenario={{
+              id: "round1-example",
+              title: ROUND1_EXAMPLE.title,
+              domain: ROUND1_EXAMPLE.domain,
+              tag: "Example",
+              initialRequest: ROUND1_EXAMPLE.initialRequest,
+              compatibleFollowUp: ROUND1_EXAMPLE.replies.join(" "),
+              conflictingFollowUp: ROUND1_EXAMPLE.changeRequest,
+            }}
+            followUpText={followUpText}
+            onChangeFollowUpText={(text) => {
+              if (analyzing) return;
+              clearPending();
+              setFollowUpText(text);
+            }}
+            selectedDecisionId={selectedDecisionId}
+            onSelectDecisionId={(decision) => {
+              if (analyzing) return;
+              clearPending();
+              setSelectedDecisionId(decision);
+            }}
+            analyzing={analyzing}
+            scanProgress={scanProgress}
+            scanSummary={scanSummary}
+            pendingReview={pendingReview}
+            onRunFollowUp={() => void runFollowUpCheck()}
+            onRunAllDecisions={() => void runAllDecisionsCheck()}
+            onAcceptChange={(c) => void handleAccept(c)}
+            onDeclineChange={() => void handleDecline()}
+            onQuoteSeparately={(c, reply) => void handleQuoteSeparately(c, reply)}
+            onCopyText={(txt, label) =>
+              navigator.clipboard?.writeText(txt).then(
+                () => notify(`${label} copied.`),
+                () => setError(`Could not copy ${label}.`),
+              )
+            }
+          />
+        </ErrorBoundary>
 
-        <VersionTimelinePanel
-          project={project}
-          onRestoreVersion={(v) => void handleRestore(v)}
-          onSimulateStaleReply={() => void handleSimulateStale()}
-        />
+        <ErrorBoundary label="Version history">
+          <VersionTimelinePanel
+            project={project}
+            onRestoreVersion={(v) => void handleRestore(v)}
+            onSimulateStaleReply={() => void handleSimulateStale()}
+          />
+        </ErrorBoundary>
       </div>
     </AppShell>
   );

@@ -105,6 +105,7 @@ export function LandingStory() {
   const [sceneIdx, setSceneIdx] = useState(0);
   const [selectedRoom, setSelectedRoom] = useState<RoomId | null>("confirmed");
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [webglLost, setWebglLost] = useState(false);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -236,14 +237,21 @@ export function LandingStory() {
             {/* Left: Greybox 3D Canvas (or still fallback if reduced motion / no WebGL) */}
             <div className="space-y-3 min-w-0">
               <div className="aspect-[16/10] w-full overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[#f1ebde]">
-                {reducedMotion ? (
-                  <GreyboxStillFallback label="Reduced motion enabled — static paper-craft illustration shown." />
+                {reducedMotion || webglLost ? (
+                  <GreyboxStillFallback
+                    label={
+                      reducedMotion
+                        ? "Reduced motion enabled — static paper-craft illustration shown."
+                        : "3D graphics context was reset — showing static paper-craft illustration."
+                    }
+                  />
                 ) : (
                   <WebGLErrorBoundary>
                     <ScopeTraceGreybox3D
                       progressRef={progressRef}
                       selectedRoom={selectedRoom}
                       onSelectRoom={setSelectedRoom}
+                      onContextLost={() => setWebglLost(true)}
                     />
                   </WebGLErrorBoundary>
                 )}

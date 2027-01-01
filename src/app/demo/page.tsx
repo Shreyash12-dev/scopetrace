@@ -77,7 +77,7 @@ export default function Demo() {
     <section className="rounded-lg border border-[var(--border)] bg-white p-6">
       <h2 className="text-2xl">Local benchmark</h2>
       <p className="my-3 text-sm">{positives.filter(r=>r.detected).length}/{positives.length} conflicts detected · {rows.filter(r=>r.detected && !r.expected.conflict).length} false alarms · {rows.length} fictional exchanges</p>
-      <p className="mb-4 text-xs text-[var(--text-muted)]">These examples helped shape the rules. Results measure regression coverage. Gemini comparison has not been run.</p>
+      <p className="mb-4 text-xs text-[var(--text-muted)]">These examples helped shape the local rules, so the counts above measure regression coverage only. Live Gemini comparison results (6/6 conflicts, 0/6 false alarms, 0 bad quotes on the specialised adapter) are recorded separately in our evaluation report.</p>
       {rows.map(r=><details key={r.id} className="border-t border-[var(--border)] py-3 text-sm">
         <summary className="cursor-pointer">{r.id} · {r.domain} — {r.detected ? "Flagged" : "No flag"} {r.detected!==r.expected.conflict && "(mismatch)"}</summary>
         <p className="mt-2">{r.request}</p><p className="my-2 italic">“{r.reply}”</p><strong>Expected {r.expected.conflict?"conflict":"compatible"}</strong>

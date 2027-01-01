@@ -2,7 +2,15 @@ import { ReviewRequestSchema } from "./contracts";
 import { runLocalHeuristicReview } from "./nlp/heuristic";
 
 export async function requestReview(options: RequestInit & { body: string }) {
-  const request = JSON.parse(options.body);
+  let request: { engineMode?: unknown };
+  try {
+    request = JSON.parse(options.body);
+  } catch {
+    return Response.json({ error: "Invalid review request payload." }, { status: 400 });
+  }
+  if (!request || typeof request !== "object") {
+    return Response.json({ error: "Invalid review request payload." }, { status: 400 });
+  }
   if (request.engineMode !== "local_only") return fetch("/api/review", options);
   options.signal?.throwIfAborted();
   const parsed = ReviewRequestSchema.safeParse(request);

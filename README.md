@@ -4,12 +4,14 @@
 
 ScopeTrace turns a pasted client project request into an editable brief backed by exact source quotes, prioritised client questions, and change-impact review when later replies shift the work.
 
-## Pages (5 Total)
-1. `/` — **Landing** (cream, deep green & rust paper-craft Three.js / React Three Fiber scroll story, loaded only on `/`, with skip-to-app link, static SVG fallback, and `prefers-reduced-motion` support)
-2. `/projects` — **Projects** (saved local IndexedDB list, paste new request, privacy preview & PII masking, delete project)
+## Pages (5 Core Pages + Optional Judge Demo)
+1. `/` — **Landing** (cream, deep green & rust paper-craft Three.js / React Three Fiber scroll story, loaded only on `/`, with skip-to-app link, static SVG fallback, `webglcontextlost` recovery, and `prefers-reduced-motion` support)
+2. `/projects` — **Projects** (saved local IndexedDB list with URL-persisted search/sort, paste new request, privacy preview & PII masking, delete project, and one-click retry with local rules on provider errors)
 3. `/projects/[id]/brief` — **Brief** (original message beside source-checked `Confirmed`/`Unclear`/`Missing` labels, vague-word flags, editable brief & checklist confirmed-only / rest `"To be confirmed"`, readiness score with **example weights** and critical-conflict approval block, copy/print)
 4. `/projects/[id]/questions` — **Questions** (short, prioritised, copyable client questions + paste client replies with approved-decision picker)
-5. `/projects/[id]/changes` — **Changes** (old & new quotes side by side, `compatible` / `clarify` / `conflict` verdicts, change impact preview, accept/decline/quote separately, editable draft reply, immutable version history blocking stale replies)
+5. `/projects/[id]/changes` — **Changes** (old & new quotes side by side, `compatible` / `clarify` / `conflict` verdicts, single-decision and **Check all** multi-decision scans, change impact preview, accept/decline/quote separately, editable draft reply, immutable version history blocking stale replies)
+
+- `/demo` *(optional)* — **Judge Walkthrough** (standalone, zero-save local-rules demo on fictional workshop data; never counts toward saved projects until explicitly saved)
 
 ## Three Named Improvements
 1. **Change impact check** with old and new quotes side by side
@@ -19,8 +21,8 @@ ScopeTrace turns a pasted client project request into an editable brief backed b
 ## Architecture
 - **Frontend:** Next.js `16.5.3` (App Router, Turbopack), React `19.3.1`, TypeScript `5`, Tailwind CSS `4.3.3`, `lucide-react`, `Newsreader` (serif headings) + `Inter` (sans body) + `Geist Mono` (verbatim quotes).
 - **3D Landing Only (`/`):** `three` + `@react-three/fiber` loaded via `next/dynamic(..., { ssr: false })` with locally generated procedural `128×128` paper grain and message canvas textures (zero external image downloads). Verified absent from `/projects/**` bundles.
-- **API & Validation:** `POST /api/review` and `GET /api/health` with `zod ^4.6.7`, 24 KB UTF-8 body cap (`413`), sliding-window rate limiter (`30 req/min`, `429`), security headers (`nosniff`, `no-referrer`, `DENY`), and server-only `GEMINI_API_KEY`.
-- **AI & Prompt Layer:** Google Gemini Interactions API (`@google/genai ^3.12.0`, server-side only, default `gemini-3.5-flash-lite`) using Shikha's hardened `src/lib/ai/{index,initial,followup}.ts` (`system_instruction` separated from JSON-serialized `contents`) + runtime verification in `src/lib/server/verify.ts` + deterministic local fallback when `GEMINI_API_KEY` is absent.
+- **API & Validation:** `POST /api/review` and `GET /api/health` (`Cache-Control: no-store`) with `zod ^4.6.7`, 64 KiB UTF-8 body cap / 6,000-unit message cap (`413`), sliding-window rate limiter (`10 Gemini req/min`, `30 local req/min`, `429` + `Retry-After`), security headers (`nosniff`, `no-referrer`, `DENY`), and server-only `GEMINI_API_KEY`.
+- **AI & Prompt Layer:** Google Gemini `models.generateContent` (`@google/genai ^3.12.0`, server-side only, default `gemini-3.5-flash-lite`) using `src/lib/ai/{index,initial,followup}.ts` (`systemInstruction` separated from JSON-serialized `contents`) + runtime verification in `src/lib/server/verify-review.ts` + explicit client-side local rules (`src/lib/request-review.ts` when `local_only` is chosen).
 - **Storage:** Client-side IndexedDB via `idb ^8.0.4` (no server database required).
 
 ## AI Tools, Libraries & Disclosures

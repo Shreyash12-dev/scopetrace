@@ -412,7 +412,11 @@ function PaperDeskScene({
   );
 }
 
-export default function ScopeTraceGreybox3D(props: SceneProps) {
+export default function ScopeTraceGreybox3D(
+  props: SceneProps & { onContextLost?: () => void },
+) {
+  const cleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { cleanupRef.current?.(); }, []);
   return (
     <Canvas
       shadows="percentage"
@@ -420,6 +424,14 @@ export default function ScopeTraceGreybox3D(props: SceneProps) {
       camera={{ position: [0, 3.2, 6.2], fov: 38 }}
       gl={{ antialias: true, powerPreference: "default" }}
       style={{ width: "100%", height: "100%" }}
+      onCreated={({ gl }) => {
+        const handleLost = (e: Event) => {
+          e.preventDefault();
+          props.onContextLost?.();
+        };
+        gl.domElement.addEventListener("webglcontextlost", handleLost);
+        cleanupRef.current = () => gl.domElement.removeEventListener("webglcontextlost", handleLost);
+      }}
     >
       <color attach="background" args={["#f1ebde"]} />
       <ambientLight intensity={1.0} />

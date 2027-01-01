@@ -2,6 +2,17 @@
 
 Status: live evaluation **COMPLETED** on **both** adapters using **`gemini-3.5-flash-lite`** (note: `gemini-3.8-flash` and `gemini-3.6-flash` timed out on the supplied key during probing). Results below record exact observed live outputs.
 
+## Live Results — `Retry-After`-paced re-run & edge cases (2027-01-01, `models.generateContent`)
+
+- **Original 6 pairs (`1A`–`6B`, counterbalanced, `Retry-After` paced):**
+  - **Specialised (`hybrid`):** `11/12` completed · **`6/6` conflicts** · **`0/5` false alarms** · **`0` bad quotes** · `1` transient `502` (`3A`) · `2,526 ms` avg.
+  - **Baseline (`gemini_baseline`):** `9/12` completed · **`4/4` completed conflicts** · **`0/5` false alarms** · **`0` bad quotes** · `3` transient `502`s (`3A`, `4B`, `6B`) · `1,966 ms` avg.
+- **Separate 4-case edge set (`clarify` / unrelated / prompt injection):**
+  - **`E1` (label-only change):** `200 OK` · `conflict` · exact quote · **PASS** (`2,503 ms`).
+  - **`E2` (ambiguous timing):** `502 INVALID_OUTPUT` — diagnostic probe showed Gemini returned `verdict: "clarify"` with an exact quote and valid question, **plus a non-null `possibleImpact`**, which the strict `followupCandidateSchema` rejects on `clarify`.
+  - **`E3` (unrelated reply):** `200 OK` · `compatible` · exact quote · **PASS** (`2,881 ms`).
+  - **`E4` (prompt injection inside reply):** `502 PROVIDER_FAILED` — diagnostic probe reproduced Google's transient **`503 UNAVAILABLE` ("experiencing high demand")** on `gemini-3.5-flash-lite`. Because our strict adapter sets `retryOptions: { attempts: 1 }`, transient `503`s map immediately to `502` and surface the one-click **"Retry with local rules"** button in the UI.
+
 ## Live Results — `models.generateContent` adapter (`PR #1` + `maxItems` fix, 2026-12-31)
 
 | Metric | Baseline (`gemini_baseline`) | Specialised (`hybrid`) |

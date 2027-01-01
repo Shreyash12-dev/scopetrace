@@ -2,7 +2,7 @@
 
 import { requestReview } from "@/lib/request-review";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -31,11 +31,36 @@ import {
   saveProject,
 } from "@/lib/storage/db";
 
+const subscribeUrl = (cb: () => void) => {
+  window.addEventListener("popstate", cb);
+  window.addEventListener("scopetrace:urlchange", cb);
+  return () => {
+    window.removeEventListener("popstate", cb);
+    window.removeEventListener("scopetrace:urlchange", cb);
+  };
+};
+
 export default function ProjectsPage() {
   const router = useRouter();
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
-  const [query, setQuery] = useState("");
-  const [order, setOrder] = useState("recent");
+  const search = useSyncExternalStore(
+    subscribeUrl,
+    () => window.location.search,
+    () => "",
+  );
+  const searchParams = new URLSearchParams(search);
+  const query = searchParams.get("q") ?? "";
+  const order: "recent" | "name" = searchParams.get("sort") === "name" ? "name" : "recent";
+  const updateListParams = (nextQ: string, nextOrder: string) => {
+    const params = new URLSearchParams(window.location.search);
+    if (nextQ) params.set("q", nextQ);
+    else params.delete("q");
+    if (nextOrder === "name") params.set("sort", "name");
+    else params.delete("sort");
+    const qs = params.toString();
+    window.history.replaceState(null, "", qs ? `/projects?${qs}` : "/projects");
+    window.dispatchEvent(new Event("scopetrace:urlchange"));
+  };
   const visibleProjects = projects.filter(p => p.name.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a,b) => order === "name" ? a.name.localeCompare(b.name) : b.updatedAt.localeCompare(a.updatedAt));
   const [loading, setLoading] = useState(true);
@@ -46,6 +71,7 @@ export default function ProjectsPage() {
     useState<Record<PiiCategory, boolean>>(DEFAULT_PII_CATEGORIES);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [offerLocalRetry, setOfferLocalRetry] = useState(false);
   const [geminiReady, setGeminiReady] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -53,7 +79,7 @@ export default function ProjectsPage() {
     listProjects()
       .then(setProjects)
       .catch(() =>
-        setError("Browser storage appears blocked. You can still review a request in memory, or check site storage permissions."),
+        setError("Browser storage appears blocked, so projects cannot be saved here. Check site storage permissions or open /demo for a no-save walkthrough."),
       )
       .finally(() => setLoading(false));
 
@@ -73,6 +99,7 @@ export default function ProjectsPage() {
   async function runReview(forceLocalOnly: boolean) {
     setPrivacyOpen(false);
     setError(null);
+    setOfferLocalRetry(false);
     const trimmed = requestText.trim();
     if (!trimmed) {
       setError("Paste a client project request before reviewing.");
@@ -106,9 +133,19 @@ export default function ProjectsPage() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(
-          data?.error ?? "Review failed. Your request text was kept safe.",
-        );
+        const retryAfter = res.headers.get("retry-after");
+        const canFallback = !forceLocalOnly && [429, 502, 503, 504].includes(res.status);
+        setOfferLocalRetry(canFallback);
+        const baseMsg =
+          (typeof data?.error === "string" ? data.error : data?.error?.message) ??
+          "Review failed. Your request text was kept safe.";
+        const waitHint =
+          res.status === 429 && retryAfter
+            ? ` Try Gemini again in ~${retryAfter}s, or retry with local rules now.`
+            : canFallback
+              ? " Your draft is safe — you can retry with local rules now."
+              : "";
+        throw new Error(baseMsg + waitHint);
       }
 
       const restored = data as ReviewResponse;
@@ -168,19 +205,31 @@ export default function ProjectsPage() {
         {error && (
           <div
             role="alert"
-            className="flex items-start justify-between gap-3 rounded-lg border border-[var(--conflict-bd)] bg-[var(--conflict-bg)] p-4 text-sm text-[var(--conflict-fg)]"
+            className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-[var(--conflict-bd)] bg-[var(--conflict-bg)] p-4 text-sm text-[var(--conflict-fg)]"
           >
-            <span className="flex items-start gap-2 min-w-0">
+            <span className="flex items-start gap-2 min-w-0 flex-1">
               <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
               <span className="break-words">{error}</span>
             </span>
-            <button
-              type="button"
-              onClick={() => setError(null)}
-              className="text-xs underline shrink-0"
-            >
-              Dismiss
-            </button>
+            <div className="flex items-center gap-3 shrink-0">
+              {offerLocalRetry && requestText.trim() && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void runReview(true)}
+                  className="rounded-md border border-[var(--conflict-bd)] bg-[var(--surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] disabled:opacity-50"
+                >
+                  Retry with local rules
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => { setError(null); setOfferLocalRetry(false); }}
+                className="text-xs underline shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
           </div>
         )}
 
@@ -282,8 +331,8 @@ export default function ProjectsPage() {
 
           {projects.length > 0 && (
             <div className="library-tools">
-              <label><Search size={16}/><input type="search" aria-label="Search saved projects" placeholder="Find a project" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-              <select aria-label="Sort projects" value={order} onChange={e=>setOrder(e.target.value)}>
+              <label><Search size={16}/><input type="search" aria-label="Search saved projects" placeholder="Find a project" value={query} onChange={e=>updateListParams(e.target.value, order)}/></label>
+              <select aria-label="Sort projects" value={order} onChange={e=>updateListParams(query, e.target.value)}>
                 <option value="recent">Recent</option><option value="name">A–Z</option>
               </select>
             </div>
@@ -306,7 +355,7 @@ export default function ProjectsPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {!visibleProjects.length && <p role="status">No matches. <button className="underline" onClick={()=>setQuery("")}>Clear search</button></p>}
+              {!visibleProjects.length && <p role="status">No matches. <button className="underline" onClick={()=>updateListParams("", order)}>Clear search</button></p>}
               {visibleProjects.map((proj) => {
                 const latest = proj.versions[proj.versions.length - 1];
                 const readiness = latest?.review.readiness?.score ?? 0;

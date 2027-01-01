@@ -1,6 +1,6 @@
 # ScopeTrace judge walkthrough
 
-Open [the demo](http://127.0.0.1:3000/demo) directly. It uses fictional data and runs the local rules in the browser. It creates a new browser project only when you select **Save demo & review changes**.
+Open [the demo](http://127.0.0.1:3000/demo) directly (optional judge walkthrough alongside the 5 core linked pages). It uses fictional data and runs the local rules in the browser. It creates a new browser project only when you select **Save demo & review changes**.
 
 ## Thirty-second pitch
 
